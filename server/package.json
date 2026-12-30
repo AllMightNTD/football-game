@@ -1,0 +1,7 @@
+{
+  "name": "@phui/server",
+  "private": true,
+  "type": "module",
+  "dependencies": { "ws": "8.23.2" },
+  "devDependencies": { "@types/ws": "8.5.10" }
+}

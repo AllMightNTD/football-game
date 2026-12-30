@@ -1,0 +1,100 @@
+import { randomUUID } from 'node:crypto'
+import { HZ } from '../shared/physics.ts'
+import { CAPACITY, INPUT_WINDOW, SNAPSHOT_HZ, type InputFrame, type Snapshot } from '../shared/protocol.ts'
+import { neutral, practice, type Controls } from '../shared/training.ts'
+import { liveHalf, matchClock, stepMatch } from '../shared/rules.ts'
+
+/** Each seat owns one bounded queue. The server consumes at most one command per tick. */
+class Channel {
+  queue: InputFrame[] = []
+  held = neutral()
+  ack = 0
+  lastSeq = 0
+  lastTick = 0
+  silent = 0
+
+  push(packet: InputFrame) {
+    if (packet.seq <= this.lastSeq || packet.tick <= this.lastTick) return
+    this.lastSeq = packet.seq
+    this.lastTick = packet.tick
+    if (this.queue.length >= INPUT_WINDOW) this.queue.shift()
+    this.queue.push(packet)
+  }
+
+  clear() {
+    this.queue.length = 0
+    this.held = neutral()
+    this.ack = this.lastSeq
+  }
+
+  next(): Controls {
+    const frame = this.queue.shift()
+    if (frame) {
+      this.ack = frame.seq
+      this.silent = 0
+      this.held = {
+        x: frame.dx, z: frame.dz, sprint: frame.sprint, charging: frame.charging,
+        change: false, shoot: false, pass: false,
+        shield: frame.shield, press: frame.press,
+      }
+      return { ...this.held, shoot: frame.shoot, pass: frame.pass, action: frame.action }
+    }
+    if (++this.silent === INPUT_WINDOW) this.held = neutral()
+    return this.held
+  }
+}
+
+export class Match {
+  readonly id = randomUUID()
+  readonly state = practice('striker',true)
+  readonly clock = matchClock()
+  get finished() { return this.clock.phase === 'result' && !this.clock.remaining }
+  get active() { return this.playing && liveHalf(this.clock) && !this.state.pause }
+  private channels = new Map<number, Channel>()
+  private waiting = new Set<number>()
+  private frames = 0
+  private loading = 0
+  playing = false
+
+  constructor(slots: number[]) {
+    for (const i of slots) {
+      this.channels.set(i,new Channel())
+      this.waiting.add(i)
+    }
+  }
+
+  loaded(slot: number) {
+    this.waiting.delete(slot)
+  }
+
+  forget(slot: number) {
+    this.channels.delete(slot)
+    this.waiting.delete(slot)
+  }
+
+  disconnect(slot: number) {
+    this.channels.get(slot)?.clear()
+  }
+
+  submit(slot: number, packet: InputFrame) {
+    if (this.active && packet.match === this.id) this.channels.get(slot)?.push(packet)
+  }
+
+  step(): Snapshot | undefined {
+    // Don't give a fast-loading machine a head start. A stalled browser cannot hold the room forever.
+    if (!this.playing) {
+      if (this.waiting.size && ++this.loading < 30*HZ) return
+      this.playing = true
+    }
+    const active = this.active
+    const commands = active ? Array.from({length:CAPACITY}, (_,i) => this.channels.get(i)?.next()) : []
+    stepMatch(this.clock,this.state,commands)
+    if (active && !this.active) for (const channel of this.channels.values()) channel.clear()
+    if (++this.frames % (HZ/SNAPSHOT_HZ)) return
+    return {
+      type: 'snapshot', match: this.id, tick: this.frames, state: structuredClone(this.state),
+      clock: structuredClone(this.clock),
+      ack: Array.from({length:CAPACITY},(_,i) => this.channels.get(i)?.ack ?? 0),
+    }
+  }
+}

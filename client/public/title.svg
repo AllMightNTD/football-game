@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 491 304" fill-rule="evenodd">
+  <title>Sân phủi Hà Nội</title>
+  <defs>
+    <path id="s" d="M11 0H58V17H20V30H48L58 40V69L47 80H0V62H38V49H10L0 39V11Z"/>
+    <path id="a" d="M15 0H48L64 80H43L41 65H22L20 80H0ZM31 15L25 49H38L33 15Z"/>
+    <path id="n" d="M1 0H22L41 43V0H60V80H39L20 38V80H1Z"/>
+    <path id="p" d="M0 0H48L59 11V44L48 55H21V80H0ZM21 17V38H39V17Z"/>
+    <path id="h" d="M0 0H21V30H39V0H60V80H39V49H21V80H0Z"/>
+    <path id="u" d="M0 0H21V62H39V0H60V69L49 80H11L0 69Z"/>
+    <path id="i" d="M0 0H21V80H0Z"/>
+    <path id="o" d="M11 0H50L61 11V69L50 80H11L0 69V11ZM21 18V62H40V18Z"/>
+    <g id="first">
+      <use xlink:href="#s"/><use xlink:href="#a" x="62"/><use xlink:href="#n" x="130"/>
+      <path d="M70 -5L85 -21H103L118 -5H101L94 -12L87 -5Z"/>
+      <use xlink:href="#p" x="212"/><use xlink:href="#h" x="276"/>
+      <use xlink:href="#u" x="342"/><use xlink:href="#i" x="408"/>
+      <path d="M356 -25H384L390 -19V-12L378 -7V-4H364V-13L375 -17H356Z"/>
+    </g>
+    <g id="second">
+      <use xlink:href="#h"/><use xlink:href="#a" x="64"/>
+      <path d="M70 -18H92L104 -4H88Z"/>
+      <use xlink:href="#n" x="146"/><use xlink:href="#o" x="212"/><use xlink:href="#i" x="279"/>
+      <path d="M219 -4L233 -19H251L266 -4H250L242 -11L234 -4Z M234 84H250V94H234Z"/>
+    </g>
+    <linearGradient id="yellow" x2="0" y2="1"><stop stop-color="#ffdf48"/><stop offset="1" stop-color="#ffb419"/></linearGradient>
+    <pattern id="grain" width="126" height="61" patternUnits="userSpaceOnUse">
+      <path fill="#05182a" d="M4 12l8 -1 -6 2ZM24 16l2 -1v2h-2ZM66 31l12 -1 -9 2ZM52 42h2v2h-2ZM11 56l18 -2 -9 2ZM100 22l7 -2 -6 3Z"/>
+      <circle cx="32" cy="37" r="1"/><circle cx="114" cy="4" r="1.2"/><circle cx="109" cy="44" r="1.3"/>
+    </pattern>
+  </defs>
+  <g transform="translate(60 60) rotate(-4) skewX(-12)">
+    <use xlink:href="#first" y="7" stroke="#081827" stroke-width="8" stroke-linejoin="round" fill="#081827"/>
+    <use xlink:href="#first" y="4" fill="#94a9af"/>
+    <use xlink:href="#first" fill="#fffcee"/>
+    <use xlink:href="#first" fill="url(#grain)" opacity=".23"/>
+    <g transform="translate(2 112) scale(1.414 1.31)">
+      <use xlink:href="#second" y="6" fill="#091729" stroke="#091729" stroke-width="6" stroke-linejoin="round"/>
+      <use xlink:href="#second" y="3.6" fill="#de6b0c"/>
+      <use xlink:href="#second" fill="url(#yellow)"/>
+      <use xlink:href="#second" fill="url(#grain)" opacity=".26"/>
+    </g>
+    <path fill="#ffbf19" d="M-2 237L63 232L38 235L184 229L141 233L314 230L268 233L325 233L327 238L439 244L411 245L437 249Q283 238 52 256L76 252L-8 259L39 251L-12 254L0 249L-9 248L31 242L-6 245Z"/>
+  </g>
+</svg>

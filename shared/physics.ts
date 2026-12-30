@@ -1,0 +1,109 @@
+import { POWER } from './tuning.ts'
+/** Metres in the XZ plane. Red attacks right, positive Z is down on screen. */
+export const pitch = { length: 40, width: 20, goalWidth: 5.6, goalHeight: 2.25, post: .09, depth: 1.55 }
+export const HZ = 60
+export const DT = 1 / HZ
+export const MAX_KICK_SPEED = 31
+export const BALL = .215, PLAYER = .43
+export const END = pitch.length / 2, SIDE = pitch.width / 2, MOUTH = pitch.goalWidth / 2
+export const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v))
+export interface Point { x: number; z: number }
+export interface Body extends Point { vx: number; vz: number }
+// y is the gap between the bottom of the ball and the turf, spin is a yaw rate.
+export interface Football extends Body { y?: number; vy?: number; spin?: number; powered?: boolean }
+export type Team = 0 | 1
+export const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z)
+export const speed = (a: Body) => Math.hypot(a.vx, a.vz)
+export const origin = (): Body => ({ x: 0, z: 0, vx: 0, vz: 0 })
+export const shotSpeed = (seconds: number) => 18 + (MAX_KICK_SPEED - 18) * clamp(seconds / 1.3, 0, 1)
+
+export function goal(ball: Point & { y?: number }): Team | undefined {
+  if ((ball.y ?? 0) + 2 * BALL > pitch.goalHeight - pitch.post) return
+  if (Math.abs(ball.z) + BALL > MOUTH - pitch.post || Math.abs(ball.x) < END + BALL) return
+  return ball.x > 0 ? 0 : 1
+}
+
+function reflect(ball: Body, x: number, z: number, radius: number, bounce: number, vx = 0, vz = 0) {
+  const dx = ball.x - x, dz = ball.z - z
+  const distance = Math.hypot(dx, dz)
+  if (distance >= radius) return
+  const nx = distance ? dx / distance : (vx < 0 ? -1 : 1), nz = distance ? dz / distance : 0
+  ball.x += nx * (radius - distance)
+  ball.z += nz * (radius - distance)
+  const normal = (ball.vx - vx)*nx + (ball.vz - vz)*nz
+  if (normal < 0) {
+    ball.vx -= nx * normal * (1 + bounce)
+    ball.vz -= nz * normal * (1 + bounce)
+    return true
+  }
+}
+
+function limit(ball: Football) {
+  const v = speed(ball)
+  const cap = MAX_KICK_SPEED*(ball.powered ? POWER.multiplier : 1)
+  if (v > cap) {
+    ball.vx *= cap / v
+    ball.vz *= cap / v
+  }
+}
+
+/** Advance one tick. Substeps are shorter than a post radius even on a maximum shot. */
+export function stepBall(ball: Football, players: readonly Body[] = [], intervene?:()=>boolean, touch?:(i:number)=>void, ignore=-1): Team | undefined {
+  limit(ball)
+  const v = speed(ball)
+  if (v > 0) {
+    const roll = Math.max(0, 1 - ((ball.y || ball.vy ? .2 : 4.9) + v * .09) * DT / v)
+    ball.vx *= roll
+    ball.vz *= roll
+  }
+  if (ball.spin) {
+    const angle = ball.spin * DT
+    const c = Math.cos(angle), s = Math.sin(angle), { vx, vz } = ball
+    ball.vx = vx*c - vz*s
+    ball.vz = vz*c + vx*s
+    ball.spin = v < 6 ? 0 : ball.spin * .982
+  }
+  const steps = Math.max(1, Math.ceil(v * DT / pitch.post))
+  for (let step = 0; step < steps; step++) {
+    if (ball.y || ball.vy) {
+      ball.vy = (ball.vy ?? 0) - 15 * DT / steps
+      ball.y = (ball.y ?? 0) + ball.vy * DT / steps
+      if (ball.y < 0) {
+        ball.y = 0
+        ball.vy = ball.vy < -2 ? -.26 * ball.vy : 0
+      }
+    }
+    ball.x += ball.vx * DT / steps
+    ball.z += ball.vz * DT / steps
+    if (Math.abs(ball.z)>=SIDE+BALL) return
+    if (Math.abs(ball.x)>=END+BALL) return goal(ball)
+    if (intervene?.()) return
+    if ((ball.y ?? 0) < 1.65) for (const [i,p] of players.entries()) {
+      if (i!==ignore && reflect(ball,p.x,p.z,BALL+PLAYER,.36,p.vx,p.vz)) touch?.(i)
+    }
+    // Leave the playing lines open. Only the frame can send the ball back.
+    const side = ball.z < 0 ? -1 : 1, end = ball.x < 0 ? -1 : 1
+    if (Math.abs(ball.x) > END - BALL - pitch.post && (ball.y??0)<pitch.goalHeight+pitch.post) {
+      reflect(ball, end * END, side * MOUTH, BALL + pitch.post, .84)
+      if (Math.abs(ball.z)<=MOUTH) {
+        const section={ x:ball.x,z:(ball.y??0)+BALL,vx:ball.vx,vz:ball.vy??0 }
+        if (reflect(section,end*END,pitch.goalHeight,BALL+pitch.post,.8)) {
+          ball.x=section.x; ball.y=section.z-BALL; ball.vx=section.vx; ball.vy=section.vz
+        }
+      }
+    }
+    limit(ball)
+  }
+}
+
+/** Carry the fractional tick between frames, without tying gameplay speed to rendering FPS. */
+export function fixedClock(tick: () => void) {
+  let remainder = 0
+  return (seconds: number) => {
+    remainder += seconds * HZ
+    while (remainder >= 1 - 1e-9) {
+      remainder -= 1
+      tick()
+    }
+  }
+}

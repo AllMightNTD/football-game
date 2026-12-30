@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "animations": {
+    "fps": 24,
+    "clips": {
+      "idle":      { "frames": 72, "speed": 1 },
+      "run":       { "frames": 24, "speed": 1 },
+      "sprint":    { "frames": 16, "speed": 1 },
+      "kick":      { "frames": 24, "speed": 1 },
+      "pass":      { "frames": 18, "speed": 1 },
+      "dive":      { "frames": 32, "speed": 1 },
+      "celebrate": { "frames": 36, "speed": 1 },
+      "hit":       { "frames": 18, "speed": 1 }
+    }
+  },
+  "palette": {
+    "ink": "#172335",
+    "cream": "#FFF4DB",
+    "skin": "#FFBA87",
+    "red": "#EB352D",
+    "jade": "#00896B",
+    "gold": "#FFBD32"
+  },
+  "presets": [
+    {
+      "role": "goalkeeper",
+      "bodyType": { "height": 1.82, "shoulderWidth": 0.48, "legLength": 0.84, "headRatio": 0.235 },
+      "outfit": { "shirt": "tee", "shirtColor": "jade", "pants": "shorts", "pantsColor": "ink", "trim": "gold" },
+      "accessories": { "conicalHat": true, "scarf": false, "sandals": false, "wristband": false, "gloves": true },
+      "team": { "color": "red", "number": 1, "displayName": "Long Biên" },
+      "skills": ["diveTackle", "speedBurst"]
+    },
+    {
+      "role": "defender",
+      "bodyType": { "height": 1.73, "shoulderWidth": 0.50, "legLength": 0.75, "headRatio": 0.245 },
+      "outfit": { "shirt": "tank", "shirtColor": "gold", "pants": "cropped", "pantsColor": "ink", "trim": "jade" },
+      "accessories": { "conicalHat": false, "scarf": true, "sandals": true, "wristband": true, "gloves": false },
+      "team": { "color": "red", "number": 5, "displayName": "Ba Đình" },
+      "skills": ["dribbleMagnet", "diveTackle"]
+    },
+    {
+      "role": "striker",
+      "bodyType": { "height": 1.65, "shoulderWidth": 0.41, "legLength": 0.77, "headRatio": 0.248 },
+      "outfit": { "shirt": "tee", "shirtColor": "red", "pants": "shorts", "pantsColor": "ink", "trim": "cream" },
+      "accessories": { "conicalHat": false, "scarf": false, "sandals": false, "wristband": true, "gloves": false },
+      "team": { "color": "red", "number": 10, "displayName": "Hồ Tây" },
+      "skills": ["powerShot", "speedBurst", "dribbleMagnet"]
+    }
+  ]
+}
