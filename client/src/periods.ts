@@ -1,3 +1,4 @@
+import { networkLabel } from './socket.ts'
 import { teamNames } from '../../shared/protocol.ts'
 import { HZ } from '../../shared/physics.ts'
 import { HALF, INTERVAL, RESULTS, liveHalf, winner, type Phase } from '../../shared/rules.ts'
@@ -45,7 +46,7 @@ export function periods(game: HTMLElement, lan: LanSession) {
     if (last===key) return
     last = key
     game.dataset.phase = lan.synced ? phase : 'loading'
-    label.textContent = lan.synced ? titles[phase] : 'LAN · 3v3'
+    label.textContent = lan.synced ? titles[phase] : networkLabel+' · 3v3'
     timer.textContent = timeText(phase==='countdown' ? HALF/HZ : phase==='result' ? 0 : seconds)
     timer.classList.toggle('urgent',liveHalf(lan.clock) && seconds<=15)
     overlay.hidden = !lan.synced || liveHalf(lan.clock)

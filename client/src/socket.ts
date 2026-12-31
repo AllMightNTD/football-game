@@ -1,10 +1,34 @@
 import { COMPACT_PROTOCOL, readPacket } from '../../shared/compact.ts'
 import { HEARTBEAT_MS, RECONNECT_MS, type ClientMessage, type ServerMessage } from '../../shared/protocol.ts'
 
+export const cloud=import.meta.env.MODE==='cloudflare'
+export const networkLabel=cloud?'Online':'LAN'
+type Entry=Extract<ClientMessage,{type:'create'|'join'}>
 export type LinkState = 'connecting' | 'connected' | 'retrying' | 'offline'
 
 export class LobbyLink {
   private socket?: WebSocket
+  private entry?:Entry
+  private code?:string
+  private collisions=0
+
+  // Cloud lobbies are local. Only open a socket when we know which room owns it.
+  private enter(message:Entry) {
+    this.entry=message
+    this.code=message.type==='join'?message.code:String(crypto.getRandomValues(new Uint32Array(1))[0]!%10000).padStart(4,'0')
+    this.connect()
+  }
+  private idle() {
+    const ws=this.socket
+    this.code=this.token=this.entry=this.socket=undefined
+    this.deadline=0
+    this.collisions=0
+    window.clearInterval(this.heartbeat)
+    window.clearTimeout(this.retryTimer)
+    ws?.close()
+    this.onState('connected')
+    this.onMessage({type:'welcome',urls:[location.origin],local:false})
+  }
   private deadline = 0
   private retryTimer?: number
   private token?: string
@@ -13,6 +37,11 @@ export class LobbyLink {
   onMessage: (message: ServerMessage) => void = () => {}
 
   send(message: ClientMessage) {
+    if (cloud && (message.type==='create'||message.type==='join')) {
+      if (this.code) return false
+      this.enter(message)
+      return true
+    }
     if (this.socket?.readyState !== WebSocket.OPEN) return false
     if (message.type === 'input' && this.socket.bufferedAmount > 16384) return false
     this.socket.send(JSON.stringify(message))
@@ -20,11 +49,15 @@ export class LobbyLink {
   }
 
   connect() {
+    if (cloud && !this.code) return this.idle()
     window.clearTimeout(this.retryTimer)
     window.clearInterval(this.heartbeat)
     this.socket?.close()
     this.onState(this.deadline ? 'retrying' : 'connecting')
-    const ws = new WebSocket('ws://' + location.host + '/ws',COMPACT_PROTOCOL)
+    const url=new URL('/ws',location.href)
+    url.protocol=location.protocol==='https:'?'wss:':'ws:'
+    if (cloud) url.searchParams.set('room',this.code!)
+    const ws = new WebSocket(url,COMPACT_PROTOCOL)
     this.socket = ws
     let received = performance.now()
     let checked = received
@@ -41,6 +74,7 @@ export class LobbyLink {
       if (remaining <= 0) {
         this.deadline = 0
         this.token = undefined
+        if (cloud) this.code=this.entry=undefined
         this.onState('offline')
       } else {
         this.onState('retrying')
@@ -56,6 +90,7 @@ export class LobbyLink {
           window.clearTimeout(timeout)
           this.deadline = 0
           if (this.token) this.send({ type: 'resume', token: this.token })
+          else if (this.entry) ws.send(JSON.stringify(this.entry))
           this.onState('connected')
           const ping = () => {
             const at = performance.now()
@@ -73,13 +108,21 @@ export class LobbyLink {
           this.onState('connected', Math.round(received - message.at))
           return
         case 'joined':
+          this.entry=undefined
+          this.collisions=0
           this.token = message.token
           break
         case 'left':
+          if (cloud) this.idle()
           this.token = undefined
           break
         case 'error':
           if (message.reason === 'expired') this.token = undefined
+          if (cloud && message.reason==='busy' && this.entry?.type==='create' && ++this.collisions<5) {
+            this.enter(this.entry)
+            return
+          }
+          if (cloud && !this.token) this.idle()
       }
       this.onMessage(message)
     }

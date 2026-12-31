@@ -8,7 +8,7 @@ import { LanSession } from './sync.ts'
 import { icon } from './icons.ts'
 import { clickSound, drawSignal } from './hud.ts'
 import { readProfile, saveProfile } from './profile.ts'
-import { LobbyLink } from './socket.ts'
+import { LobbyLink, cloud, networkLabel } from './socket.ts'
 import { OUTFIELD, type Difficulty } from '../../shared/tuning.ts'
 
 const template = `
@@ -18,7 +18,7 @@ const template = `
       <strong></strong>${icon('edit')}
     </button>
     <div class="tools">
-      <button id="status" class="glass" aria-label="Trạng thái kết nối LAN">
+      <button id="status" class="glass" aria-label="Trạng thái kết nối ${networkLabel}">
         <canvas width="40" height="40"></canvas><b>Đang kết nối</b><span></span>
       </button>
       <button id="sound" class="glass square" aria-label="Âm thanh"></button>
@@ -70,7 +70,7 @@ const template = `
     <a id="characters" class="text-button" href="/characters">${icon('users')} Đội hình</a>
     <button id="history" class="text-button" aria-label="Lịch sử thi đấu">${icon('history')} <span>Lịch sử</span></button>
     <button id="help" class="text-button">${icon('help')} Hướng dẫn</button>
-    <button id="lan" class="text-button" aria-label="Địa chỉ LAN">${icon('lan')} <span>Địa chỉ LAN</span></button>
+    <button id="lan" class="text-button" aria-label="Địa chỉ ${networkLabel}">${icon('lan')} <span>${cloud?'Chia sẻ game':'Địa chỉ LAN'}</span></button>
     <a id="admin" class="text-button" href="/admin" rel="noopener" target="_blank" aria-label="Blender" hidden>${icon('cube')} Blender</a>
   </footer>
   <dialog aria-labelledby="modal-title" class="panel">
@@ -207,8 +207,8 @@ export async function showLobby(root: HTMLElement) {
       return notice('Đang kết nối lại với máy chủ…')
     }
     if (!urls.length) return notice('Máy chủ chưa có địa chỉ LAN. Hãy kiểm tra Wi-Fi hoặc Ethernet.')
-    modal(code ? 'Mời bạn vào phòng' : 'Kết nối LAN', `
-      <p>Kết nối cùng mạng Wi-Fi hoặc LAN rồi quét mã QR trên thiết bị khác.</p>
+    modal(code ? 'Mời bạn vào phòng' : cloud?'Chia sẻ game':'Kết nối LAN', `
+      <p>${cloud?'Gửi liên kết hoặc quét mã QR để chơi qua Internet.':'Kết nối cùng mạng Wi-Fi hoặc LAN rồi quét mã QR trên thiết bị khác.'}</p>
       <canvas id="qr" aria-label="Mã QR vào sảnh"></canvas>
       <select aria-label="Địa chỉ máy chủ" ${urls.length < 2 ? 'hidden' : ''}></select>
       <p id="url"></p>
@@ -397,8 +397,9 @@ export async function showLobby(root: HTMLElement) {
       notice(errors.expired)
     }
     if (!connected) pending = false
+    if (cloud && !room && ping===undefined) get('#status span').textContent=''
     status.dataset.state = state
-    get('#status b').textContent = { connecting: 'Đang kết nối', retrying: 'Đang nối lại', offline: 'Thử lại', connected: 'LAN' }[state]
+    get('#status b').textContent = { connecting: 'Đang kết nối', retrying: 'Đang nối lại', offline: 'Thử lại', connected: networkLabel }[state]
     get('#status span').textContent = ping === undefined ? '' : ping + ' ms'
     drawSignal(get('#status canvas'), state, ping)
     updateButtons()
@@ -462,14 +463,14 @@ export async function showLobby(root: HTMLElement) {
     const target = (event.target as Element).closest('button')
     if (target && target.id !== 'sound' && profile.audio) clickSound()
   }, true)
-  button('help').onclick = () => modal('Hướng dẫn chơi LAN', `
+  button('help').onclick = () => modal('Hướng dẫn chơi '+networkLabel, `
     <ol class="steps">
       <li>Nhấn vào tên ở góc trái để đổi tên cầu thủ.</li>
       <li>Một người chọn <b>Tạo phòng</b>, sau đó nhấn <b>Mời bạn</b> để mở mã QR.</li>
-      <li>Bạn bè cùng mạng quét QR hoặc mở địa chỉ LAN, chọn <b>Vào phòng</b> và nhập mã 4 số.</li>
+      <li>${cloud?'Bạn bè mở liên kết mời hoặc quét QR,':'Bạn bè cùng mạng quét QR hoặc mở địa chỉ LAN,'} chọn <b>Vào phòng</b> và nhập mã 4 số.</li>
       <li>Chọn vị trí trống ở đội Đỏ hoặc Xanh. Muốn đổi chỗ với bạn, chọn tên họ để gửi đề nghị.</li>
       <li>Mỗi người nhấn <b>Sẵn sàng</b>. Chủ phòng nhấn <b>Bắt đầu</b>. Máy chơi các vị trí còn trống.</li>
-    </ol><p>Đội Đỏ giao bóng trước. Hai hiệp, mỗi hiệp 3 phút, nghỉ 10 giây. Đội Xanh giao bóng hiệp hai. Sau trận, cả phòng về sảnh chờ.</p><p>Di chuyển bằng phím mũi tên, E tăng tốc, S chuyền, W chọc khe, A chuyền bổng. Giữ D lấy lực rồi thả để sút. Nhấn D + F khi có bóng để sút PowerShot. Chọn một kỹ năng ở phòng chờ, bấm R để dùng trong trận. Mỗi đội có 3 cầu thủ và 1 thủ môn máy. Trong trận LAN, mỗi người điều khiển một cầu thủ. Nhấn Esc để xem tổ hợp phím hoặc đổi sang WASD.</p>`)
+    </ol><p>Đội Đỏ giao bóng trước. Hai hiệp, mỗi hiệp 3 phút, nghỉ 10 giây. Đội Xanh giao bóng hiệp hai. Sau trận, cả phòng về sảnh chờ.</p><p>Di chuyển bằng phím mũi tên, E tăng tốc, S chuyền, W chọc khe, A chuyền bổng. Giữ D lấy lực rồi thả để sút. Nhấn D + F khi có bóng để sút PowerShot. Chọn một kỹ năng ở phòng chờ, bấm R để dùng trong trận. Mỗi đội có 3 cầu thủ và 1 thủ môn máy. Trong trận ${networkLabel}, mỗi người điều khiển một cầu thủ. Nhấn Esc để xem tổ hợp phím hoặc đổi sang WASD.</p>`)
   button('lan').onclick = status.onclick = () => showLink()
   button('create').onclick = () => {
     pending = link.send({ type: 'create', name: profile.name })
