@@ -65,9 +65,17 @@ export function receptionCenter(r: Runner, touch: Contact, action: ActionId = 'D
 function reachable(r: Runner, touch: Contact, ball: Football) {
   const shoe = shoePosition(r, touch)
   const dx = ball.x - shoe.x, dz = ball.z - shoe.z
-  if (dx * r.facing.x + dz * r.facing.z < 0) return false
-  const radius = Math.hypot(dx, dz, BALL + (ball.y ?? 0) - shoe.y)
-  return Math.abs(radius - BALL) <= maxCorrection
+  const forward = dx * r.facing.x + dz * r.facing.z
+  if (forward < 0) return false
+  const height = BALL + (ball.y ?? 0) - shoe.y
+  const left = dx * r.facing.z - dz * r.facing.x
+  const inward = touch.foot === 'R' ? left : -left
+  const wrongSide = touch.surface === 'inside' ? inward < 0 : touch.surface === 'outside' && inward > 0
+  // Across the shoe, the nearest allowed point lies on the edge of the contact hemisphere.
+  const correction = wrongSide
+    ? Math.hypot(left, Math.hypot(forward, height) - BALL)
+    : Math.abs(Math.hypot(dx, dz, height) - BALL)
+  return correction <= maxCorrection
 }
 
 /** Re-evaluate after movement and before advancing this tick's cursor or ball. */

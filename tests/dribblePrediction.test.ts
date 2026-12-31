@@ -91,6 +91,23 @@ const ball = { ...origin(), x: .46764 }
 const cursor = { action: 'Dribble', epoch: 4, cycles: 0 } as const
 
 describe('planTouch', () => {
+  it.each([
+    { foot: 'R', cycles: 0, index: 0, side: 1 },
+    { foot: 'L', cycles: .5, index: 1, side: -1 },
+  ])('keeps the $foot contact on the marked side within one correction budget', ({ foot, cycles, index, side }) => {
+    const motion = structuredClone(set)
+    const c = { ...cursor, cycles }
+    const approach = (z: number) => planTouch(1, 0, runner, intent, { ...ball, z: side * z },
+      c, motion, rates, 'Dribble', 0, [])
+    expect(approach(.256)).toBeNull()
+    // At .207 the 79 mm lateral correction plus the radial gap exceeds 80 mm.
+    expect(approach(.207)).toBeNull()
+    expect(approach(.178)).toMatchObject({ foot, surface: 'inside' })
+    motion.clips.Dribble.contacts[index]!.surface = 'outside'
+    expect(approach(0)).toBeNull()
+    expect(approach(.256)).toMatchObject({ foot, surface: 'outside' })
+  })
+
   it('distinguishes the next lead measured from the runner from the roll measured from the ball', () => {
     const center = receptionCenter(runner, right)!
     expect(center.x).toBeCloseTo(.46764, 4)
