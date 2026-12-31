@@ -42,6 +42,27 @@ test('failed asset load points to the builder and keeps the exit available', asy
   await page.route('**/lab/player.glb', route => route.fulfill({ status: 503 }))
   await page.goto('/training?lab=dribble')
   await expect(page.getByRole('alert')).toContainText('npm run build:dribble')
+  await expect(page.getByRole('alert')).not.toContainText('khởi động lại')
+  await expect(page.getByRole('link', { name: 'Về sảnh' })).toBeVisible()
+})
+
+test('invalid motion data requires a rebuild and a dev server restart', async ({ page }) => {
+  await page.route('**/lab/motion.json', route => route.fulfill({ json: {} }))
+  await page.goto('/training?lab=dribble')
+  await expect(page.getByRole('alert')).toContainText(/npm run build:dribble.*khởi động lại máy chủ phát triển/)
+  await expect(page.getByRole('link', { name: 'Về sảnh' })).toBeVisible()
+})
+
+test('unavailable WebGL points to browser support without suggesting an asset rebuild', async ({ page }) => {
+  await page.addInitScript(() => {
+    const canvas = HTMLCanvasElement.prototype
+    canvas.getContext = new Proxy(canvas.getContext, {
+      apply: (get, target, args) => args[0] === 'webgl2' ? null : Reflect.apply(get, target, args),
+    })
+  })
+  await page.goto('/training?lab=dribble')
+  await expect(page.getByRole('alert')).toContainText('WebGL 2')
+  await expect(page.getByRole('alert')).not.toContainText('build:dribble')
   await expect(page.getByRole('link', { name: 'Về sảnh' })).toBeVisible()
 })
 

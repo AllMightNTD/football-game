@@ -140,18 +140,23 @@ export async function showDribbleLab(root: HTMLElement): Promise<() => void> {
   }
   window.addEventListener('pagehide', event => { if (!event.persisted) dispose() }, { signal })
 
+  let recovery = 'Bộ chuyển động chưa sẵn sàng. Chạy npm run build:dribble rồi tải lại trang.'
   try {
-    const [data, bytes, settings, wasd] = await Promise.all([
-      load('/lab/motion.json', signal).then(r => r.json()),
-      load('/lab/player.glb', signal).then(r => r.arrayBuffer()),
+    const [motion, player, settings, wasd] = await Promise.all([
+      load('/lab/motion.json', signal),
+      load('/lab/player.glb', signal),
       readGameOptions(), wasdSetting(),
     ])
+    // The dev server keeps the first readable pair until it restarts.
+    recovery = 'Bộ chuyển động không hợp lệ. Chạy npm run build:dribble rồi khởi động lại máy chủ phát triển.'
+    const [data, bytes] = await Promise.all([motion.json(), player.arrayBuffer()])
     const set = parseMotion(data)
     const glb = await new GLTFLoader().parseAsync(bytes, '')
     collect(glb.scene)
     if (signal.aborted) { dispose(); return dispose }
     const sim = createSimulation(glb.scene, glb.animations, set)
     resources.add(sim)
+    recovery = 'Không thể hiển thị sân thử. Hãy kiểm tra xem trình duyệt có hỗ trợ WebGL 2 không.'
     collect(sim.view)
     celShade(sim.view, 'red', 0)
     const scene = new Scene(), field = pitch()
@@ -231,7 +236,7 @@ export async function showDribbleLab(root: HTMLElement): Promise<() => void> {
     release()
     lab.querySelector('canvas')?.remove()
     message.setAttribute('role', 'alert')
-    message.textContent = 'Chưa thể mở sân thử. Chạy npm run build:dribble rồi tải lại trang.'
+    message.textContent = recovery
     if (error instanceof Error) message.title = error.message
   }
   return dispose
