@@ -59,6 +59,7 @@ export function stepMatch(clock: MatchClock, state: Practice, commands: readonly
       state.heldBy=-1
       const won = winner(state.score)
       for (const p of state.players) {
+        p.swing=undefined
         p.active = p.windup = p.charge = p.vx = p.vz = p.recovery = p.burst = 0
         p.animation = won === p.team ? 'celebrate' : 'idle'
       }

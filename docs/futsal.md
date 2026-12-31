@@ -4,11 +4,13 @@
 
 Mỗi đội có **3 cầu thủ sân và 1 thủ môn máy**. Sáu người chơi LAN giữ sáu vị trí riêng. Chỗ trống lúc bắt đầu được giao cho máy. Chế độ **Đấu với máy** giữ một người do bạn điều khiển, hai đồng đội máy, ba đối thủ máy và hai thủ môn máy. Khi tập tự do, bạn có thể đổi người trong ba cầu thủ sân và hai thủ môn vẫn hoạt động.
 
-![Sân tập PC](../assets/previews/futsal-training.png)
+![Sân tập PC](../assets/previews/shots-camera.png)
+
+[Xem bảng thời gian 11 động tác sút, phím và camera](./shots.md)
 
 ## 1. PowerShot và điều khiển
 
-Dùng phím mũi tên, **E** tăng tốc, **S** chuyền, **W** chọc khe, **A** chuyền bổng hoặc xoạc khi phòng thủ, **D** sút hoặc áp sát, **Space** tắc bóng và **C** rê sát chân. **Z + D** cứa lòng, **Q + D** lốp bóng. Xem các tổ hợp còn lại trong **Esc**. Chỉ khi tập tự do mới có đổi người.
+Dùng phím mũi tên, **E** tăng tốc, **S** chuyền, **W** chọc khe, **A** chuyền bổng hoặc xoạc khi phòng thủ, **D** sút hoặc áp sát, **Space** tắc bóng và **C** rê sát chân. **D + Z** cứa lòng, **D + X** hoặc **Q + D** lốp bóng. Nhấn nhanh **D** để chạm nhanh, nhấn **D** khi bóng bổng để volley. Xem các tổ hợp còn lại trong **Esc**. Chỉ khi tập tự do mới có đổi người.
 
 Nhấn đồng thời **D + F** lúc kiểm soát bóng. Có thể giữ phím nào trước cũng được. Hướng sút khóa khi bắt đầu lấy đà. Vòng tím báo đối phương sắp sút. Đối thủ có thể đoạt bóng trong khoảng này. Thả D sau khi kích hoạt sẽ không tạo cú sút thứ hai. Với sơ đồ WASD, dùng **Space + P**. PowerShot chỉ dùng khi bóng sống.
 
@@ -46,7 +48,7 @@ stateDiagram-v2
     Recover --> Track: Trở lại vị trí
 ```
 
-Thủ môn đứng chờ, dịch ngang và tiến lên khép góc theo vị trí bóng. Trước cú sút, AI xét tốc độ, thời gian bóng đến, hướng, xoáy và sai số phán đoán. Khi bóng còn dưới 0,32 giây để tới thủ môn và lệch đủ xa hoặc bay cao, thủ môn có thể lao cản. Kiểm tra va chạm ở từng bước con giúp nhận ra cú sút nhanh. Sau lần thử cản, thủ môn phải hồi phục, tránh thử lại liên tục trên cùng quỹ đạo. Bóng bật ra vẫn có thể bị đá bồi.
+Thủ môn đứng chờ, dịch ngang và tiến lên khép góc theo vị trí bóng. Lúc đối phương lấy đà, thủ môn vào tư thế chuẩn bị. Sau khi bóng rời chân, AI xét tốc độ, thời gian bóng đến, hướng, xoáy và sai số phán đoán. Khi bóng còn dưới 0,32 giây để tới thủ môn và lệch đủ xa hoặc bay cao, thủ môn có thể lao cản. Kiểm tra va chạm ở từng bước con giúp nhận ra cú sút nhanh. Sau lần thử cản, thủ môn phải hồi phục, tránh thử lại liên tục trên cùng quỹ đạo. Bóng bật ra vẫn có thể bị đá bồi.
 
 | [KEEPER](../shared/tuning.ts) | Dễ | Vừa | Khó |
 |---|---:|---:|---:|

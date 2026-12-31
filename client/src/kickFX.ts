@@ -88,7 +88,7 @@ export function kickFX(ctx: CanvasRenderingContext2D) {
   return function draw(s: Practice, project: Project, scale: number) {
     charge(s,project,scale)
     // Give opponents a visible cue before the ball leaves the foot.
-    if (!reduce.matches) for (const p of s.players) if (p.windup) {
+    if (!reduce.matches) for (const p of s.players) if (p.windup && p.swing?.kind==='power') {
       const at=project(p.x,.04,p.z)
       const r=(1.1-p.charge*.34)*scale
       ctx.save()
@@ -112,13 +112,13 @@ export function kickFX(ctx: CanvasRenderingContext2D) {
     if (elapsed < 0 || elapsed > 1.55 || speed(b)<6) return
     const power = e.kind==='power'
     const shot = power || e.kind==='shot' || e.kind==='chip' || e.kind==='curl'
-    const origin = project(e.x,BALL,e.z), ball = project(b.x,BALL+(b.y ?? 0),b.z)
+    const origin = project(e.x,BALL+(e.y??0),e.z), ball = project(b.x,BALL+(b.y ?? 0),b.z)
     const r = Math.max(4,Math.abs(project(b.x+BALL,BALL+(b.y ?? 0),b.z).x-ball.x))
     const cool = e.team===1, color = power?'#7517ff':cool?'#245aff':'#ff4116', heat = power?'#ff58da':cool?'#49faff':'#ffd326'
     if (e.tick !== lastKick) {
       lastKick = e.tick
       path.length = 0
-      path.push({x:e.x,y:BALL,z:e.z,tick:e.tick})
+      path.push({x:e.x,y:BALL+(e.y??0),z:e.z,tick:e.tick})
     }
     if (path.at(-1)?.tick !== s.ticks) path.push({x:b.x,y:BALL+(b.y ?? 0),z:b.z,tick:s.ticks})
     while (path.length>2 && path[1]!.tick < s.ticks-13) path.shift()
@@ -129,7 +129,14 @@ export function kickFX(ctx: CanvasRenderingContext2D) {
     const length = Math.hypot(ball.x-start.x,ball.y-start.y)
     const strength = power ? 1.48 : shot ? clamp(e.power/27,.65,1.1) : .37
     if (shot && elapsed<.38 && !reduce.matches) {
-      burst(origin,angle,scale*.62*strength,elapsed/.38,color,heat)
+      // Keep the ball readable even on the first frame after a strike.
+      ctx.save()
+      ctx.beginPath()
+      ctx.rect(origin.x-scale*5,origin.y-scale*5,scale*10,scale*10)
+      ctx.arc(ball.x,ball.y,r*.91,0,tau)
+      ctx.clip('evenodd')
+      burst(origin,angle,scale*(power?.44:.52)*strength,elapsed/.38,color,heat)
+      ctx.restore()
     }
     if (length < r*1.05) return
     ctx.save()

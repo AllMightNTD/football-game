@@ -213,13 +213,15 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
       const near = inReach(p,state.ball) && state.heldBy<0
       const tag=(wasd?'Space + P':'D + F')+' · PowerShot'
       if (skillName.textContent!==tag) skillName.textContent=tag
-      const available=near && !state.pause && !p.recovery && (state.dribbler===state.selected || Math.hypot(state.ball.vx,state.ball.vz)<10)
-      const text=p.windup?'Lấy đà':state.setPiece?'Bóng chết':p.reload?(p.reload/HZ).toFixed(1)+' s':available?'Sẵn sàng':'Cần bóng'
+      const available=near && !state.pause && !p.recovery && !p.swing && !state.loose && (state.ball.y??0)<.42 &&
+        (state.dribbler===state.selected || (state.dribbler<0 && Math.hypot(state.ball.vx,state.ball.vz)<10))
+      const winding=p.swing?.kind==='power' && p.windup>0
+      const text=winding?'Lấy đà':state.setPiece?'Bóng chết':p.reload?(p.reload/HZ).toFixed(1)+' s':available?'Sẵn sàng':'Cần bóng'
       if (powerStatus.textContent!==text) powerStatus.textContent=text
-      const progress=p.windup ? 1-p.windup/(POWER.windup*HZ) : 1-p.reload/(POWER.cooldown*HZ)
+      const progress=winding ? 1-p.windup/(POWER.windup*HZ) : 1-p.reload/(POWER.cooldown*HZ)
       abilities.draw(wasd,progress)
       bar.style.transform='scaleX('+progress+')'
-      skill.classList.toggle('winding',!!p.windup)
+      skill.classList.toggle('winding',!!winding)
       const holder=state.players[state.heldBy]
       const play=state.setPiece
       const foulText='Lỗi  '+state.fouls.join(' – ')
@@ -236,6 +238,8 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
         get('.bindings').innerHTML = attacking ? help.bar : help.defense
       }
       if (current.dataset.motion !== p.animation) current.dataset.motion = p.animation
+      const style=p.swing?.kind??''
+      if (current.dataset.shot!==style) current.dataset.shot=style
       if (!lan) {
         const time = timeText(Math.floor(state.ticks / HZ))
         if (timer.textContent !== time) timer.textContent = time

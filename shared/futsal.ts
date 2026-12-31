@@ -37,6 +37,7 @@ export function award(s:Practice, kind:SetPiece['kind'], team:Team, point:Point)
   const taker=candidates.sort((a,b)=>distance(s.players[a]!,s.ball)-distance(s.players[b]!,s.ball))[0]!
   s.setPiece={team,kind,taker,x,z,time:0}
   for (const [i,p] of s.players.entries()) {
+    p.swing=undefined
     p.active=p.charge=p.burst=p.windup=p.recovery=p.vx=p.vz=0
     p.animation='idle'
     if (p.keeper) {

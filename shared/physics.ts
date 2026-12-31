@@ -48,7 +48,7 @@ function limit(ball: Football) {
 }
 
 /** Advance one tick. Substeps are shorter than a post radius even on a maximum shot. */
-export function stepBall(ball: Football, players: readonly Body[] = [], intervene?:()=>boolean, touch?:(i:number)=>void, ignore=-1): Team | undefined {
+export function stepBall(ball: Football, players: readonly (Body & {windup?:number})[] = [], intervene?:()=>boolean, touch?:(i:number)=>void, ignore=-1): Team | undefined {
   limit(ball)
   const v = speed(ball)
   if (v > 0) {
@@ -79,7 +79,7 @@ export function stepBall(ball: Football, players: readonly Body[] = [], interven
     if (Math.abs(ball.x)>=END+BALL) return goal(ball)
     if (intervene?.()) return
     if ((ball.y ?? 0) < 1.65) for (const [i,p] of players.entries()) {
-      if (i!==ignore && reflect(ball,p.x,p.z,BALL+PLAYER,.36,p.vx,p.vz)) touch?.(i)
+      if (i!==ignore && !p.windup && reflect(ball,p.x,p.z,BALL+PLAYER,.36,p.vx,p.vz)) touch?.(i)
     }
     // Leave the playing lines open. Only the frame can send the ball back.
     const side = ball.z < 0 ? -1 : 1, end = ball.x < 0 ? -1 : 1

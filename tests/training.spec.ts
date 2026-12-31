@@ -109,3 +109,32 @@ test('touch controls work in portrait and landscape',async ({browser,baseURL},te
     await expect.poll(()=>observed.evaluate(s=>s.kicked)).toBe(true)
   } finally { await page.close() }
 })
+
+test('PC selects each shot from the keyboard without sending a second kick',async ({page})=>{
+  test.setTimeout(120000)
+  await page.setViewportSize({width:960,height:600})
+  const now=new Date('2026-01-01T12:00:00Z')
+  await page.clock.install({time:now})
+  await page.clock.pauseAt(new Date(+now+1000))
+  await page.goto('/training')
+  await page.waitForSelector('#game:not([hidden])',{state:'attached',timeout:25000})
+  const player=page.locator('#active-player')
+  for (const [key,style] of [['','tap'],['z','curl'],['x','chip'],['l','volley'],['f','power']] as const) {
+    await page.keyboard.press('b')
+    await page.clock.runFor(36)
+    if (key==='l') {
+      await page.keyboard.press('l')
+      await page.clock.runFor(220)
+    }
+    await page.keyboard.down('d')
+    if (key && key!=='l') await page.keyboard.press(key)
+    await page.keyboard.up('d')
+    await page.clock.runFor(80)
+    expect(await player.getAttribute('data-shot')).toBe(style)
+    if (style==='power') {
+      expect(await page.locator('#skills span').textContent()).toBe('Lấy đà')
+      await page.clock.runFor(430)
+      expect(await page.locator('#skills span').textContent()).toMatch(/^1[12]\./)
+    }
+  }
+})

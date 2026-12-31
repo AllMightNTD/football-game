@@ -1,3 +1,4 @@
+import { timings } from '../shared/shots.ts'
 import { describe, expect, it } from 'vitest'
 import { keyboard } from '../client/src/controls.ts'
 import { BALL, END, distance, goal, origin, pitch, speed, stepBall } from '../shared/physics.ts'
@@ -71,6 +72,8 @@ describe('street football techniques', () => {
   it('bends a finesse shot back towards goal and sends a chip over a defender', () => {
     const s = practice('striker')
     stepPractice(s,{...neutral(),shoot:true,action:'curl'})
+    expect(speed(s.ball)).toBe(0)
+    for(let i=1;i<timings.curl.contact;i++) stepPractice(s,neutral())
     expect(s.ball.vz).toBeLessThan(0)
     for (let i=0;i<50;i++) stepPractice(s,neutral())
     expect(s.ball.vz).toBeGreaterThan(0)
@@ -78,7 +81,7 @@ describe('street football techniques', () => {
     lob.players[2]!.charge = 1.3
     Object.assign(lob.players[4]!,{x:11,z:0})
     stepPractice(lob,{...neutral(),shoot:true,action:'chip'})
-    for (let i=0;i<32;i++) stepPractice(lob,neutral())
+    for (let i=1;i<timings.chip.contact+32;i++) stepPractice(lob,neutral())
     expect(lob.ball.y).toBeGreaterThan(2)
     expect(lob.ball.x).toBeGreaterThan(11)
     expect(lob.ball.vx).toBeGreaterThan(0)

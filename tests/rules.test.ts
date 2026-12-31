@@ -1,3 +1,4 @@
+import { timings } from '../shared/shots.ts'
 import { describe, expect, it, vi } from 'vitest'
 import { HZ, origin } from '../shared/physics.ts'
 import { COUNTDOWN, HALF, INTERVAL, RESULTS, matchClock, stepMatch, winner } from '../shared/rules.ts'
@@ -16,6 +17,8 @@ describe('two halves',()=>{
     expect([c.phase,c.remaining,s.ticks]).toEqual(['first',HALF,0])
     expect(s.ball).toEqual(origin())
     stepMatch(c,s,shoot)
+    expect(s.ball.vx).toBe(0)
+    for(let t=1;t<timings.tap.contact;t++) stepMatch(c,s,[])
     expect(s.ball.vx).toBeGreaterThan(0)
     s.ball.x=20.12
     for (let i=0;i<120&&!s.pause;i++) stepMatch(c,s,[])

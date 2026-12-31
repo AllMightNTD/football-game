@@ -1,10 +1,12 @@
+import { advanceSwing, afterContact, requestShot } from './finish.ts'
+import { begin, blockedBy, interrupt, type Swing, type Style } from './shots.ts'
 import { activate, running, type Skill } from './skills.ts'
 import { award, boundary, foul, other, restartCommand, touch, type SetPiece } from './futsal.ts'
 import { distribute, keeper, saveAttempt, updateKeeper, type Keeper } from './keeper.ts'
-import { POWER, draw, type Difficulty } from './tuning.ts'
+import { draw, type Difficulty } from './tuning.ts'
 import type { ClipName, Role } from './character.ts'
 import {
-  BALL, DT, END, HZ, MOUTH, PLAYER, SIDE, clamp, distance, origin, shotSpeed, speed, stepBall,
+  BALL, DT, END, HZ, PLAYER, SIDE, clamp, distance, origin, speed, stepBall,
   type Body, type Football, type Point, type Team,
 } from './physics.ts'
 
@@ -28,6 +30,7 @@ export function neutral(): Controls {
 
 export interface Player extends Body {
   keeper?: Keeper
+  swing?: Swing
   team: Team
   role: Role
   facing: Point
@@ -55,7 +58,8 @@ export interface Practice {
   players: Player[]
   selected: number
   ball: Football
-  effect?: Point & { tick: number; kind: Kick; team: Team; power: number; direction: Point }
+  release?: Body & {y:number; tick:number; slot:number; kind:Style}
+  effect?: Point & { y?:number; tick: number; kind: Kick; team: Team; power: number; direction: Point }
   score: [number, number]
   pause: number
   scorer?: Team
@@ -91,7 +95,7 @@ export function practice(role: Role, bots = false): Practice {
 export function restart(state: Practice, kickoff: Team = 0) {
   const { score, ticks, seed, difficulty } = state
   const reloads = state.players.map(({reload,skill,rest})=>({reload,skill,rest}))
-  Object.assign(state, practice(state.players[2]!.role, state.bots), { score, ticks, seed, difficulty, fouls:state.fouls, impact:undefined, setPiece:undefined, effect: undefined, scorer: undefined })
+  Object.assign(state, practice(state.players[2]!.role, state.bots), { score, ticks, seed, difficulty, fouls:state.fouls, impact:undefined, release:undefined, setPiece:undefined, effect: undefined, scorer: undefined })
   state.players.forEach((p,i)=>Object.assign(p,reloads[i]!))
   if (kickoff === 1) {
     // Keep the same goals and screen directions, rotate the two starting positions.
@@ -139,7 +143,7 @@ function constrain(a: Player) {
   a.z = clamp(a.z, -SIDE + PLAYER, SIDE - PLAYER)
   if (Math.abs(a.x) >= END - PLAYER && a.vx*a.x > 0) a.vx = 0
   if (Math.abs(a.z) >= SIDE - PLAYER && a.vz*a.z > 0) a.vz = 0
-  if (!a.recovery && speed(a) < .2) a.animation = 'idle'
+  if (!a.recovery && !a.swing && speed(a) < .2) a.animation = 'idle'
 }
 
 /** Only extrapolate the local runner. Collisions, kicks and goals belong to the server. */
@@ -149,7 +153,7 @@ export function predictRunner(player: Player, input: Controls) {
 }
 
 function drive(p: Player, cmd: Controls, ball?: Football) {
-  if (p.windup) { p.vx=p.vz=0; return }
+  if (p.swing) { p.vx=p.vz=0; return }
   const { action } = cmd
   const pressing = ball && cmd.press && !inReach(p,ball)
   const dir = pressing ? unit(ball.x-p.x,ball.z-p.z) : cmd
@@ -186,27 +190,22 @@ function separate(players: Player[]) {
   }
 }
 
-function strike(s: Practice, i: number, direction: Point, power: number, kind: Kick = 'shot', lift = 0) {
-  const p = s.players[i]!
-  if (p.recovery || !inReach(p,s.ball)) return false
-  const pass = kind !== 'power' && kind !== 'shot' && kind !== 'chip' && kind !== 'curl'
-  p.facing = direction
+function passBall(s:Practice,i:number,direction:Point,power:number,kind:Pass,lift:number) {
+  const p=s.players[i]!
+  if (p.recovery || p.swing || !inReach(p,s.ball)) return false
+  p.facing=direction
   if (p.skill==='dribbleMagnet') p.active=0
-  p.animation = pass ? 'pass' : 'kick'
-  p.recovery = pass ? 23 : 30
+  p.animation='pass'
+  p.recovery=23
   touch(s,i)
-  s.loose = 12
-  const reach = BALL + PLAYER + .13
-  // Start wide and turn towards the original aim over the course of the shot.
-  const bend = kind === 'curl' ? (p.z < 0 ? -.94 : .94) : 0
-  const a = -(.285 + Math.max(0,26-power)*.012)*bend, c = Math.cos(a), t = Math.sin(a)
-  Object.assign(s.ball, {
-    x: clamp(p.x + direction.x * reach, -END, END),
-    z: clamp(p.z + direction.z * reach, -SIDE + BALL, SIDE - BALL),
-    vx: (direction.x*c-direction.z*t)*power, vz: (direction.z*c+direction.x*t)*power,
-    spin: bend, y: 0, vy: lift, powered:kind==='power',
+  s.loose=12
+  const reach=BALL+PLAYER+.13
+  Object.assign(s.ball,{
+    x:clamp(p.x+direction.x*reach,-END,END),
+    z:clamp(p.z+direction.z*reach,-SIDE+BALL,SIDE-BALL),
+    vx:direction.x*power,vz:direction.z*power,spin:0,y:0,vy:lift,powered:false,
   })
-  s.effect = { tick: s.ticks, kind, power, team: p.team, direction, x: s.ball.x, z: s.ball.z }
+  s.effect={tick:s.ticks,kind,power,team:p.team,direction,x:s.ball.x,z:s.ball.z}
   return true
 }
 
@@ -227,7 +226,7 @@ function passToMate(s: Practice, index: number, switchOnPass: boolean, kind: Pas
   const range = Math.max(1,Math.hypot(x-p.x,z-p.z)-.75)
   const flight = clamp(Math.sqrt(range)*.34,.5,1.6)
   const power = high ? range/flight + 1 : Math.sqrt(11.6*range + (lead ? 43 : 14))
-  if (strike(s,index,d,power,kind,high ? 7.5*flight : 0) && switchOnPass) {
+  if (passBall(s,index,d,power,kind,high ? 7.5*flight : 0) && switchOnPass) {
     s.selected = s.players.indexOf(target)
   }
 }
@@ -249,9 +248,11 @@ function computer(s: Practice, i: number, chaser: number) {
   const factor = Math.min(i === chaser ? .92 : .67, Math.hypot(x - p.x, z - p.z))
   move(p, { x: delta.x * factor, z: delta.z * factor }, false)
   if (!p.recovery) p.facing = unit(ball.x - p.x, ball.z - p.z)
-  if (s.heldBy<0 && distance(p, ball) < .99 && !s.loose) {
+  if (s.heldBy<0 && distance(p, ball) < .99 && !s.loose && !p.recovery && inReach(p,ball) && s.dribbler<0) {
     const dir = unit(sign * END - p.x, (draw(s)*2-1)*2.36 - p.z)
-    strike(s, i, dir, Math.abs(p.x - sign * END) < 18 ? 18 : 11)
+    begin(p,ball,(ball.y??0)>.42?'volley':'instep',dir)
+    p.swing!.cpu=Math.abs(p.x-sign*END)<18?18:11
+    p.swing!.controlled=speed(ball)<10 && p.swing!.kind!=='volley'
   }
 }
 
@@ -299,6 +300,7 @@ export function stepSquads(s: Practice, inputs: readonly (Controls | undefined)[
   if (s.started) s.ticks++
   if (s.loose) s.loose--
   for (const [i,p] of s.players.entries()) {
+    afterContact(p,inputs[i])
     if (p.reload) p.reload--
     if (p.rest) p.rest--
     if (p.active && --p.active===0 && p.skill==='dribbleMagnet' && s.dribbler===i) {
@@ -310,18 +312,27 @@ export function stepSquads(s: Practice, inputs: readonly (Controls | undefined)[
   }
   const play=s.setPiece
   if (play) {
-    const cmd=restartCommand(s,inputs[play.taker],!inputs[play.taker])
-    if (!cmd) return
     const p=s.players[play.taker]!
-    s.setPiece=undefined
-    if (cmd.pass) passToMate(s,play.taker,local && !s.bots && play.team===0,'pass')
-    else strike(s,play.taker,p.facing,shotSpeed(p.charge),'shot',1.1+p.charge*1.65)
-    // Start exactly at the mark. Place the kicker behind the ball to avoid self-contact.
+    if (!p.swing) {
+      const cmd=restartCommand(s,inputs[play.taker],!inputs[play.taker])
+      if (!cmd) return
+      if (cmd.pass) {
+        passToMate(s,play.taker,local && !s.bots && play.team===0,'pass')
+      } else {
+        begin(p,s.ball,'stationary',p.facing)
+        p.swing!.fixed=true
+      }
+      p.x=play.x-p.facing.x*.78
+      p.z=play.z-p.facing.z*.78
+      p.charge=0
+    }
     Object.assign(s.ball,{x:play.x,z:play.z})
-    p.x=play.x-p.facing.x*.78
-    p.z=play.z-p.facing.z*.78
+    if (p.swing) {
+      advanceSwing(s,play.taker)
+      if (p.windup) return
+    }
+    s.setPiece=undefined
     constrain(p)
-    p.charge=0
     if (play.kind==='kickIn'||play.kind==='indirect') s.restricted=play.taker
     return
   }
@@ -335,12 +346,17 @@ export function stepSquads(s: Practice, inputs: readonly (Controls | undefined)[
     const cmd = inputs[i]
     if (player.keeper) {
       if (s.started || s.heldBy>=0) updateKeeper(s,player)
-    } else if (cmd) drive(player,cmd,s.ball)
+    } else if (player.swing) continue
+    else if (cmd) drive(player,cmd,s.ball)
     else if (s.started && s.bots) computer(s, i, chasers[player.team]!)
     else move(player, { x: 0, z: 0 }, false)
   }
+  for (const p of field) {
+    if (p.windup && field.some(o=>o.team!==p.team && o.burst && o.recovery && distance(p,o)<2*PLAYER+.04)) interrupt(p)
+  }
   separate(field)
   if (s.heldBy>=0) {
+    for (const p of field) if (p.windup) interrupt(p)
     const holder=s.players[s.heldBy]!
     if (holder.keeper!.timer>=HZ*4) award(s,'indirect',other(holder.team),holder)
     else if (holder.keeper!.timer>=HZ*1.4) distribute(s)
@@ -370,60 +386,43 @@ export function stepSquads(s: Practice, inputs: readonly (Controls | undefined)[
     const velocity = running(p,'diveTackle') ? 18 : p.animation === 'dive' ? 14 : 8
     Object.assign(ball,{vx:p.facing.x*velocity,vz:p.facing.z*velocity,spin:0,vy:1})
     s.loose = 9
+    blockedBy(s,tackle.i)
     touch(s,tackle.i)
     s.effect = undefined
   }
   const first = near.find(({i}) => !s.players[i]!.recovery)?.i
-  for (const [i,p] of s.players.entries()) {
+  for (const [i,p] of field.entries()) {
     const cmd = inputs[i]
+    if (cmd && (cmd.shoot || cmd.action==='power')) requestShot(s,i,cmd,first===i,owner)
+    if (p.swing) continue
     if (!cmd || first !== i || p.recovery || s.loose) {
       if (p.skill==='dribbleMagnet') p.active=0
       p.windup = p.charge = 0
       continue
     }
-    // The action is committed on the server, and can still be interrupted by a tackle.
-    if (cmd.action==='power' && !p.reload && !p.windup && (owner===i || speed(ball)<10)) {
-      if (p.skill==='dribbleMagnet') p.active=0
-      p.windup=Math.round(POWER.windup*HZ)
-      p.animation='idle'
-      p.vx=p.vz=0
-    }
-    if (p.windup) {
-      ball.vx=ball.vz=ball.vy=ball.y=0
-      touch(s,i)
-      s.dribbler=i
-      p.charge=1.3*(1-p.windup/(POWER.windup*HZ))
-      if (--p.windup===0) {
-        const a=(2*draw(s)-1)*POWER.degrees*Math.PI/180
-        const {x,z}=p.facing
-        const aim={x:x*Math.cos(a)-z*Math.sin(a),z:x*Math.sin(a)+z*Math.cos(a)}
-        if (strike(s,i,aim,shotSpeed(1.3)*POWER.multiplier,'power',4.4)) p.reload=Math.round(POWER.cooldown*HZ)
-        s.dribbler=-1
-        p.charge=0
-      }
-      continue
-    }
-    if (cmd.shoot) {
-      const kind = cmd.action === 'chip' || cmd.action === 'curl' ? cmd.action : 'shot'
-      const power = shotSpeed(p.charge)
-      const lift = kind === 'chip' ? 6.9 + 1.3*p.charge : kind === 'curl' ? 3.7 : 1.1+p.charge*1.65
-      strike(s,i,p.facing,power*(kind === 'chip' ? .73 : kind === 'curl' ? .92 : 1),kind,lift)
-    } else if (cmd.pass) {
+    if (cmd.pass) {
       const kind = cmd.action
       passToMate(s,i,local && !s.bots,kind === 'loft' || kind === 'through' || kind === 'loftThrough' ? kind : 'pass')
     }
     p.charge = cmd.charging && !p.recovery ? Math.min(1.3, p.charge + DT) : 0
-    if (!s.loose && (running(p,'dribbleMagnet') || speed(p) > .15 || cmd.shield || i === owner) && (speed(ball) < 12 || i === owner)) {
+    if (!s.loose && (ball.y??0)<.42 && (running(p,'dribbleMagnet') || speed(p) > .15 || cmd.shield || i === owner) && (speed(ball) < 12 || i === owner)) {
       touch(s,i)
       carry(p,ball,!!cmd.shield)
       s.dribbler = i
       s.effect = undefined
     }
   }
+  // Apply a single impulse after all players have moved and tackles have been resolved.
+  for (const [i,p] of field.entries()) if (p.windup) advanceSwing(s,i)
+  // Present the contact pose at the launch position for exactly one tick.
+  if (s.release?.tick===s.ticks) return
   // During a magnet turn the ball follows the owner's foot. Keep collisions with everyone else.
-  const carried=s.dribbler>=0 && running(field[s.dribbler]!,'dribbleMagnet')
+  const carried=s.dribbler>=0 && (field[s.dribbler]!.windup || running(field[s.dribbler]!,'dribbleMagnet'))
   const ignore=carried?s.dribbler:s.loose?s.lastTouch:-1
-  const scored = stepBall(ball,field,()=>saveAttempt(s),i=>touch(s,i),ignore)
+  const scored = stepBall(ball,field,()=>saveAttempt(s),i=>{
+    blockedBy(s,i)
+    touch(s,i)
+  },ignore)
   if (s.heldBy>=0) return
   if (scored===undefined || s.restricted>=0) { boundary(s); return }
   s.impact={...ball,tick:s.ticks}
@@ -433,6 +432,7 @@ export function stepSquads(s: Practice, inputs: readonly (Controls | undefined)[
   s.pause = HZ * 2
   ball.vx = ball.vz = 0
   for (const player of s.players) {
+    player.swing=undefined
     player.active = player.windup = player.charge = 0
     player.animation = player.team === scored ? 'celebrate' : 'hit'
     player.vx = player.vz = 0
