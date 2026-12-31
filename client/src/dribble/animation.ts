@@ -55,14 +55,18 @@ export function makeAnimator(rig: Object3D, clips: AnimationClip[], set: MotionS
     elapsed = 0
   }
 
+  function rateAt(id: ActionId, speed: number) {
+    const { meta, clip } = byName[id]
+    return (meta.loop && id !== 'Idle' ? speed / meta.referenceSpeedMps : 1) / clip.duration
+  }
+
   function step(speed: number) {
     elapsed += DT
     const progress = elapsed >= duration - 1e-9 ? 1 : elapsed / duration
-    for (const { id, action, clip, meta, from } of layers) {
-      const rate = meta.loop && id !== 'Idle' ? speed / meta.referenceSpeedMps : 1
-      rates[id] = rate / clip.duration
+    for (const { id, action, clip, from } of layers) {
+      rates[id] = rateAt(id, speed)
       if (!action.isScheduled()) continue
-      action.setEffectiveTimeScale(rate)
+      action.setEffectiveTimeScale(rates[id] * clip.duration)
       const weight = from * (1 - progress) + (cursor.action === id ? progress : 0)
       action.setEffectiveWeight(weight)
       if (!weight) action.stop()
@@ -90,5 +94,7 @@ export function makeAnimator(rig: Object3D, clips: AnimationClip[], set: MotionS
     mixer.uncacheRoot(rig)
   }
 
-  return { select, step, entryPhase, reset, get cursor() { return cursor }, rates, dispose }
+  return { select, step, entryPhase, reset, get cursor() { return cursor }, rates, rateAt, dispose,
+    get blending() { return elapsed < duration - 1e-9 },
+  }
 }

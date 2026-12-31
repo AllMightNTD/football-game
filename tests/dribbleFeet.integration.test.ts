@@ -135,6 +135,7 @@ it('solves fractional samples on a copy without moving the anchor or advancing r
     ({ phase, foot: 'L', surface: 'sole', shoe: [0, 0, 0] }))
   const sim = createSimulation(scene, animations, probe)
   const control = createSimulation(reference.scene, reference.animations, set)
+  sim.ball.x = control.ball.x = 2 // Compare unassisted strides with different marker sets.
   const anchor = shoe(scene, 'L')
   let samples = 0
   for (let i = 0; i < 20; i++) {

@@ -58,6 +58,7 @@ it('runs one update per 60 Hz tick, moving 2.5 m per steady second even when dra
 it('prevents external writes from replaying a marker or steering the runner', async () => {
   const { scene, animations } = await model()
   const sim = createSimulation(scene, animations, set)
+  sim.ball.x = 2 // Free run, without the preparation for receiving a stationary ball.
   sim.tick(run)
   expect(sim.hits.map(h => h.at)).toEqual([0])
   expect(Reflect.set(sim.cursor, 'cycles', 0)).toBe(false)
@@ -75,6 +76,7 @@ it('prevents external writes from replaying a marker or steering the runner', as
 it('uses the actual blended foot at the hit fraction and keeps the frame-zero target separate', async () => {
   const { scene, animations } = await model()
   const sim = createSimulation(scene, animations, set)
+  sim.ball.x = 2
   sim.tick({ ...run, dir: { x: 0, z: 0 } })
   sim.tick(run)
   const first = sim.hits[0]!

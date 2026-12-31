@@ -8,6 +8,22 @@ test.beforeAll(() => {
   }
 })
 
+test('shows the starting key, reports possession during a dribble and resets the ball', async ({ page }) => {
+  await page.goto('/training?lab=dribble')
+  const lab = page.locator('#lab')
+  await expect(lab.locator('.lab-tip')).toContainText('↓')
+  await expect(lab).toHaveAttribute('data-owner', 'Free')
+  await page.keyboard.down('ArrowDown')
+  await expect(lab.locator('.lab-owner')).toContainText('Kiểm soát')
+  await expect(lab).toHaveAttribute('data-owner', 'Controlled')
+  await expect(lab).toHaveAttribute('data-speed', '2.50')
+  await page.keyboard.press('b')
+  await expect(lab).toHaveAttribute('data-owner', 'Free')
+  await expect(lab).toHaveAttribute('data-speed', '0.00')
+  await expect(lab.locator('.lab-tip')).toBeVisible()
+  await page.keyboard.up('ArrowDown')
+})
+
 test('moves the player, releases input and resets without a stuck key', async ({ page }) => {
   await page.goto('/training?lab=dribble')
   const lab = page.locator('#lab')
@@ -82,6 +98,7 @@ test('uses saved WASD bindings for both the labels and the movement, then releas
   }))
   await page.reload()
   await expect(lab.locator('kbd').filter({ hasText: /^J$/ })).toHaveCount(1)
+  await expect(lab.locator('.lab-tip')).toContainText('S')
   await page.keyboard.down('ShiftLeft')
   await page.keyboard.down('ShiftRight')
   await page.keyboard.down('j')

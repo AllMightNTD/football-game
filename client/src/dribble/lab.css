@@ -60,6 +60,10 @@
 #lab .lab-feet { margin-top: 10px; display: flex; gap: 7px; }
 #lab .lab-feet b { flex: 1; text-align: center; background: #254053; border-radius: 6px; padding: 8px; color: #a9bec6; }
 #lab .lab-feet b.active, #lab kbd.active { background: var(--gold); color: var(--ink); }
+#lab .lab-possession { border-top: 1px solid #ffffff38; margin-top: 18px; padding-top: 16px; }
+#lab .lab-owner { display: block; margin: 6px 0; font-size: 18px; }
+#lab[data-owner="Controlled"] .lab-owner { color: #70eab7; }
+#lab .lab-tip { color: #c0d5de; font-size: 13px; }
 #lab .lab-keys, #lab .lab-message {
   position: absolute;
   left: 50%;

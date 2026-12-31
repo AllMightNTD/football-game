@@ -1,6 +1,9 @@
 import { Object3D, Quaternion, Vector3, type AnimationClip } from 'three'
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
-import { HZ, origin, speed } from '../../../shared/physics.ts'
+import { BALL, HZ, SIDE, distance, origin, speed, stepBall, type Body, type Football } from '../../../shared/physics.ts'
+import { possessionAfter, resolveTouch, type Possession } from '../../../shared/dribble/contact.ts'
+import { planTouch, receptionCenter } from '../../../shared/dribble/planner.ts'
+import { solveRoll } from '../../../shared/dribble/prediction.ts'
 import { moveRunner, type Runner } from '../../../shared/dribble/movement.ts'
 import type { Hit } from '../../../shared/dribble/events.ts'
 import type { Intent } from '../../../shared/dribble/intent.ts'
@@ -71,7 +74,13 @@ export function createSimulation(rig: Object3D, clips: AnimationClip[], set: Mot
   snapshot()
 
   let runner = start()
-  let launchEnd = 0
+  const obstacles: Body[] = []
+  function kickoff(): Football {
+    return { ...origin(), ...receptionCenter(runner, set.clips.Dribble.contacts[0]!) }
+  }
+  let ball = kickoff(), owner: Possession = 'Free'
+  let time = 0, consumed = -1, released = false
+  let launchEnd = 0, touchline = 0
   function steer(intent: Intent): Intent {
     const { action, cycles } = animator.cursor
     if (action !== 'Dribble' || (intent.dir.x === 0 && intent.dir.z === 0)) return intent
@@ -91,18 +100,19 @@ export function createSimulation(rig: Object3D, clips: AnimationClip[], set: Mot
   const hits: Sample[] = []
   function tick(intent: Intent) {
     snapshot()
-    feet.restore()
     hits.length = 0
-    const facing = runner.facing
-    runner = freezeRunner(moveRunner(runner, steer(intent)))
-    rig.position.set(runner.x, 0, runner.z)
-    rig.rotation.y = Math.atan2(runner.facing.x, runner.facing.z)
-    const mps = speed(runner)
+    // Coast to a stop after the last playable straight pass. A turn or retreat
+    // releases the brake, while holding the same key cannot run over the ball.
+    if (intent.dir.z * touchline > .999) intent = { ...intent, dir: { x: 0, z: 0 } }
+    else if (intent.dir.x || intent.dir.z) touchline = 0
+    const { facing } = runner
+    const next = moveRunner(runner, steer(intent))
+    const mps = speed(next)
     const id = mps < .15 ? 'Idle' : 'Dribble'
     if (animator.cursor.action !== id) {
       let phase = animator.entryPhase(id)
       // Turn over the inside support on launch. Keep the phase of a dribble still fading out.
-      const turn = facing.z * runner.facing.x - facing.x * runner.facing.z
+      const turn = facing.z * next.facing.x - facing.x * next.facing.z
       if (id === 'Dribble' && phase === 0 && turn < -1e-6) {
         phase = set.clips.Dribble.footLocks.find(lock => lock.foot === 'R')!.startPhase
       }
@@ -110,8 +120,30 @@ export function createSimulation(rig: Object3D, clips: AnimationClip[], set: Mot
       launchEnd = set.clips[id].footLocks.find(l => l.startPhase <= phase && phase < l.endPhase)?.endPhase ?? 0
     }
     const from = animator.cursor
-    const markers = animator.step(mps)
+    // Require separation after losing a plan. The greatest measured straight
+    // lead during a reception is 0.71 m, so a live roll cannot re-arm itself.
+    if (distance(ball, runner) > .8) released = false
+    const plan = !released && intent.mode !== 'sprint' && (intent.dir.x || intent.dir.z)
+      ? planTouch(time, time, next, intent, ball, from, set, animator.rateAt, 'Dribble', 0, obstacles)
+      : null
+    // At rest the shoe must travel from Idle to the ball before marker zero can fire.
+    const prepare = plan && from.cycles === 0 && animator.blending && !speed(runner) && !speed(ball) &&
+      intent.dir.x * facing.x + intent.dir.z * facing.z > .999
+    const shoeFrom = plan?.due === time ? feet.read(plan.foot, plan.surface) : null
+    feet.restore()
+    if (!prepare) runner = freezeRunner(next)
+    rig.position.set(runner.x, 0, runner.z)
+    rig.rotation.y = Math.atan2(runner.facing.x, runner.facing.z)
+    const markers = animator.step(speed(runner))
     supportReachable = feet.solve(from)
+    if (plan || owner !== 'Free' || released) {
+      const projected = { ...ball }
+      const v = plan && markers.length && solveRoll(ball, plan.target, plan.nextDue - time, plan.limit, obstacles)
+      if (v) { projected.vx = v.x; projected.vz = v.z }
+      stepBall(projected, obstacles)
+      feet.swing(new Vector3(projected.x, BALL + (projected.y ?? 0), projected.z), plan?.foot, plan?.adjustment)
+    }
+    let applied = false
     for (const hit of markers) {
       const fraction = (hit.at - from.cycles) / (animator.cursor.cycles - from.cycles)
       const { foot, surface, shoe } = hit.touch
@@ -120,7 +152,26 @@ export function createSimulation(rig: Object3D, clips: AnimationClip[], set: Mot
       // The export records the destination clip pose at the marker, even on frame zero.
       const target = markerPose.localToWorld(new Vector3(...shoe))
       hits.push({ ...hit, fraction, actual, target })
+      if (shoeFrom) {
+        const result = resolveTouch(plan, {
+          tick: time, epoch: from.epoch, hit, from: shoeFrom, to: feet.read(foot, surface),
+          marker: { fraction, point: actual.toArray(), facing: runner.facing },
+          reachable: supportReachable, blocked: false,
+        }, ball, consumed)
+        consumed = result.consumed
+        applied ||= result.applied
+      }
     }
+    if (applied && plan) {
+      const followingZ = plan.target.z + (plan.target.z - ball.z)
+      if (Math.abs(followingZ) >= SIDE + BALL) touchline = Math.sign(followingZ)
+    }
+    stepBall(ball, obstacles)
+    const canReach = !!plan && (!markers.length || applied)
+    const cancelled = from.action === 'Idle' && !speed(runner) && !speed(ball)
+    if (!canReach && (owner !== 'Free' || plan) && !cancelled) released = true
+    owner = possessionAfter(canReach, applied, owner)
+    time++
   }
 
   function render(alpha: number) {
@@ -130,7 +181,14 @@ export function createSimulation(rig: Object3D, clips: AnimationClip[], set: Mot
   function reset() {
     feet.reset()
     launchEnd = 0
+    touchline = 0
     runner = start()
+    ball = kickoff()
+    owner = 'Free'
+    time = 0
+    consumed = -1
+    released = false
+    obstacles.length = 0
     hits.length = 0
     rig.position.setScalar(0)
     rig.quaternion.identity()
@@ -141,7 +199,9 @@ export function createSimulation(rig: Object3D, clips: AnimationClip[], set: Mot
   }
 
   return {
-    tick, render, reset, dispose: animator.dispose, view, hits,
+    tick, render, reset, dispose: animator.dispose, view, hits, obstacles,
+    get ball() { return ball },
+    get owner() { return owner },
     get runner() { return runner },
     get supportReachable() { return supportReachable },
     get cursor() { return animator.cursor },

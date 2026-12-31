@@ -1,9 +1,11 @@
-import { Mesh, PerspectiveCamera, PlaneGeometry, Scene, ShaderMaterial, SkinnedMesh, WebGLRenderer,
+import { AmbientLight, DirectionalLight, Mesh, PerspectiveCamera, PlaneGeometry, Quaternion, Scene,
+  ShaderMaterial, SkinnedMesh, Vector3, WebGLRenderer,
   type Object3D } from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { inputBuffer } from '../../../shared/dribble/intent.ts'
 import { parseMotion } from '../../../shared/dribble/motion.ts'
-import { speed } from '../../../shared/physics.ts'
+import { BALL, DT, SIDE, speed } from '../../../shared/physics.ts'
+import { football, rotateBall } from '../ball.ts'
 import { caption, normalizeKey, type Layout } from '../preferences.ts'
 import { readGameOptions, wasdSetting } from '../profile.ts'
 import { budget, pixelScales, renderQueue } from '../renderBudget.ts'
@@ -12,8 +14,9 @@ import { clock60, createSimulation } from './simulation.ts'
 import './lab.css'
 
 // Scroll world-space training marks under the tracking camera. One draw, no grass texture.
-function pitch() {
+function pitch(ball: Vector3) {
   const plane = new Mesh(new PlaneGeometry(80, 80), new ShaderMaterial({
+    uniforms: { ball: { value: ball }, side: { value: SIDE } },
     vertexShader: `
       varying vec2 p, world;
       void main() {
@@ -22,6 +25,8 @@ function pitch() {
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
       }`,
     fragmentShader: `
+      uniform vec3 ball;
+      uniform float side;
       varying vec2 p, world;
       float mark(float d, float width) {
         float aa = clamp(fwidth(d) * .55, .0001, .05);
@@ -31,11 +36,14 @@ function pitch() {
         vec2 centre = mod(world + vec2(6.25, 5.), 10.) - 5.;
         float line = max(mark(abs(centre.x), .035), mark(length(centre) - 2.7, .035));
         line = max(line, mark(length(centre), .105));
+        line = max(line, mark(abs(world.y) - side, .05));
         vec2 grid = abs(fract(world + .5) - .5);
         float crossMark = mark(min(grid.x, grid.y), .009) * mark(max(grid.x, grid.y), .057);
         vec3 grass = vec3(.052, .323, .171);
         vec3 chalk = mix(grass, vec3(.83, .95, .76), max(.77 * line, .28 * crossMark));
         float shade = 1. - .52 * exp(-dot(p * vec2(2.9, 4.5), p * vec2(2.9, 4.5)));
+        vec2 offset = world - ball.xz;
+        shade *= 1. - .74 * exp(-dot(offset, offset) * 49. - 2. * max(0., ball.y - .215));
         gl_FragColor = vec4(chalk * shade, 1.);
         #include <colorspace_fragment>
       }`,
@@ -51,7 +59,7 @@ function controls(lab: HTMLElement, layout: Layout, reset: () => void, signal: A
   const resetKey = layout.reset!
   lab.querySelector('.lab-keys')!.innerHTML = `
     <span>${keys(directions)} Di chuyển</span>
-    <span>${keys([layout.shield!])} Bước ngắn</span>
+    <span>${keys([layout.shield!])} Rê sát chân</span>
     <span>${keys([layout.fast!])} Tăng tốc</span>
     <span>${keys([resetKey])} Đặt lại</span>`
   const labels = lab.querySelectorAll<HTMLElement>('kbd')
@@ -97,11 +105,11 @@ async function load(url: string, signal: AbortSignal) {
 }
 
 export async function showDribbleLab(root: HTMLElement): Promise<() => void> {
-  document.title = 'Bước chạy không bóng · Sân phủi Hà Nội'
+  document.title = 'Rê bóng thẳng · Sân phủi Hà Nội'
   root.innerHTML = `
     <main id="lab">
       <div class="lab-top">
-        <div class="lab-title"><small>Sân phủi Hà Nội &nbsp; / &nbsp; Sân thử</small><strong>Bước chạy không bóng</strong></div>
+        <div class="lab-title"><small>Sân phủi Hà Nội &nbsp; / &nbsp; Sân thử</small><strong>Rê bóng thẳng</strong></div>
         <a href="/"><span aria-hidden="true">←</span> Về sảnh</a>
       </div>
       <p class="lab-message">Đang tải chuyển động…</p>
@@ -112,6 +120,11 @@ export async function showDribbleLab(root: HTMLElement): Promise<() => void> {
         <div class="lab-clip"><small>Clip</small><strong></strong></div>
         <small>Chân trụ</small>
         <div class="lab-feet"><b>Trái</b><b>Phải</b></div>
+        <div class="lab-possession">
+          <small>Trạng thái bóng</small>
+          <strong class="lab-owner" role="status"></strong>
+          <div class="lab-tip"></div>
+        </div>
       </aside>
       <div class="lab-keys" hidden></div>
     </main>`
@@ -159,8 +172,12 @@ export async function showDribbleLab(root: HTMLElement): Promise<() => void> {
     recovery = 'Không thể hiển thị sân thử. Hãy kiểm tra xem trình duyệt có hỗ trợ WebGL 2 không.'
     collect(sim.view)
     celShade(sim.view, 'red', 0)
-    const scene = new Scene(), field = pitch()
-    scene.add(field, sim.view)
+    const ball = football()
+    ball.scale.setScalar(BALL)
+    const scene = new Scene(), field = pitch(ball.position)
+    const sun = new DirectionalLight(0xfff8de, 3)
+    sun.position.set(-3, 4, 3)
+    scene.add(field, sim.view, ball, sun, new AmbientLight(0xe7f1ff, 1.35))
     collect(scene)
     const camera = new PerspectiveCamera(33, 1, .1, 60)
     const renderer = new WebGLRenderer({ antialias: true })
@@ -183,12 +200,25 @@ export async function showDribbleLab(root: HTMLElement): Promise<() => void> {
     const meter = lab.querySelector<HTMLElement>('.lab-meter i')!
     const clip = lab.querySelector<HTMLElement>('.lab-clip strong')!
     const feet = lab.querySelectorAll('.lab-feet b')
+    const owner = lab.querySelector<HTMLElement>('.lab-owner')!
+    const tip = lab.querySelector<HTMLElement>('.lab-tip')!
+    const layout = wasd ? settings.wasd : settings.classic
+    const labels = { Free: 'Bóng tự do', Receiving: 'Đang đón bóng', Controlled: 'Kiểm soát' }
+    const previous = new Vector3(), current = new Vector3()
+    const previousRoll = new Quaternion(), roll = new Quaternion()
+    function resetBallView() {
+      previous.copy(current.set(sim.ball.x, BALL, sim.ball.z))
+      previousRoll.copy(roll.identity())
+    }
+    resetBallView()
     function draw(alpha: number) {
       sim.render(alpha)
+      ball.position.lerpVectors(previous, current, alpha)
+      ball.quaternion.slerpQuaternions(previousRoll, roll, alpha)
       const { x, z } = sim.view.position
       field.position.set(x, 0, z)
       camera.position.set(x, 3.05, z + 4.4)
-      camera.lookAt(x, .85, z)
+      camera.lookAt(x, .73, z)
       renderer.render(scene, camera)
       queue.submitted()
       const mps = speed(sim.runner), { action, cycles } = sim.cursor
@@ -198,6 +228,13 @@ export async function showDribbleLab(root: HTMLElement): Promise<() => void> {
         meter.style.transform = 'scaleX(' + mps / 6 + ')'
       }
       if (lab.dataset.clip !== action) clip.textContent = lab.dataset.clip = action
+      if (lab.dataset.owner !== sim.owner) {
+        lab.dataset.owner = sim.owner
+        owner.textContent = labels[sim.owner]
+      }
+      const hint = !sim.runner.x && !sim.runner.z ? `Giữ ${caption(layout.down!)} để rê thẳng`
+        : sim.owner === 'Free' ? `Nhấn ${caption(layout.reset!)} để thử lại` : 'Luân phiên hai chân'
+      if (tip.textContent !== hint) tip.textContent = hint
       const phase = cycles % 1
       feet.forEach((label, i) => {
         const down = set.clips[action].footLocks.some(l =>
@@ -206,13 +243,22 @@ export async function showDribbleLab(root: HTMLElement): Promise<() => void> {
       })
     }
     let last: number | undefined, tick = 0
-    function step() { sim.tick(input.sample(tick++, sim.runner.facing)) }
+    function step() {
+      previous.copy(current)
+      previousRoll.copy(roll)
+      sim.tick(input.sample(tick++, sim.runner.facing))
+      current.set(sim.ball.x, BALL + (sim.ball.y ?? 0), sim.ball.z)
+      ball.quaternion.copy(roll)
+      rotateBall(ball, sim.ball, DT)
+      roll.copy(ball.quaternion)
+    }
     let advance = clock60(step)
-    const input = controls(lab, wasd ? settings.wasd : settings.classic, () => {
+    const input = controls(lab, layout, () => {
       last = undefined
       tick = 0
       advance = clock60(step)
       sim.reset()
+      resetBallView()
     }, signal)
     function frame(now: number) {
       if (document.hidden) return

@@ -1,4 +1,4 @@
-import { BALL, DT, HZ, type Body, type Football, type Point } from '../physics.ts'
+import { BALL, DT, HZ, speed, type Body, type Football, type Point } from '../physics.ts'
 import { advanceCursor, selectCursor, type Cursor, type Hit } from './events.ts'
 import type { Intent } from './intent.ts'
 import type { ActionId, Contact, Foot, MotionSet, Surface } from './motion.ts'
@@ -7,15 +7,16 @@ import { predictRoll, solveRoll } from './prediction.ts'
 
 export type Plan = {
   id: number, epoch: number, cycle: number, index: number, foot: Foot, surface: Surface,
-  due: number, nextDue: number, target: Point, limit: number,
+  due: number, nextDue: number, target: Point, limit: number, adjustment?: Point,
 }
 
 const speedLimits = { close: 4, normal: 6, sprint: 10 }
 const maxCorrection = .08
-type Marker = Hit & { action: ActionId, epoch: number, delay: number }
+type Marker = Hit & { action: ActionId, epoch: number, delay: number, runner: Runner }
+type Rates = Record<ActionId, number> | ((action: ActionId, speed: number) => number)
 
-function upcoming(c: Cursor, set: MotionSet, rates: Record<ActionId, number>, after: ActionId,
-  afterPhase: number): [Marker, Marker] | null {
+function upcoming(c: Cursor, set: MotionSet, rates: Rates, after: ActionId,
+  afterPhase: number, r: Runner, intent: Intent): [Marker, Marker] | null {
   let first: Marker | undefined
   // Two seconds covers both contacts even at the slowest gait. Never chase a stalled clock.
   for (let delay = 0; delay <= 2 * HZ; delay++) {
@@ -23,7 +24,8 @@ function upcoming(c: Cursor, set: MotionSet, rates: Record<ActionId, number>, af
       if (c.action === after) return null
       c = selectCursor(c, after, afterPhase)
     }
-    const meta = set.clips[c.action], rate = rates[c.action]
+    const meta = set.clips[c.action]
+    const rate = typeof rates === 'function' ? rates(c.action, speed(r)) : rates[c.action]
     if (!meta.contacts.length || !(rate > 0 && rate <= HZ)) return null
     // Rates already include playback multiplier / exported GLB duration.
     const { hits, next } = advanceCursor(c, DT, 1, rate, meta)
@@ -31,11 +33,15 @@ function upcoming(c: Cursor, set: MotionSet, rates: Record<ActionId, number>, af
       const { foot, phase } = hit.touch
       const plants = meta.footLocks.filter(l => l.startPhase <= phase && phase < l.endPhase)
       if (plants.length !== 1 || plants[0]!.foot === foot) return null
-      const marker = { ...hit, action: c.action, epoch: c.epoch, delay }
+      // Live rates use the post-movement speed, but the incoming ball is still at
+      // the start of the tick. Fixed-rate callers supply a synchronised pose.
+      const runner = typeof rates === 'function' ? { ...r, x: r.x - DT * r.vx, z: r.z - DT * r.vz } : r
+      const marker = { ...hit, action: c.action, epoch: c.epoch, delay, runner }
       if (first) return delay > first.delay ? [first, marker] : null
       first = marker
     }
     c = next
+    r = moveRunner(r, intent)
   }
   return null
 }
@@ -78,23 +84,34 @@ function reachable(r: Runner, touch: Contact, ball: Football) {
   return correction <= maxCorrection
 }
 
+// Ease toward the incoming ball over the final four swing ticks, keeping the
+// authored shoe height. Leave the last few millimetres for the forward stroke.
+function swing(marker: Marker, ball: Football): Point | undefined {
+  if (marker.delay > 4) return
+  const shoe = shoePosition(marker.runner, marker.touch)
+  const x = ball.x - shoe.x, z = ball.z - shoe.z
+  const length = Math.hypot(x, z)
+  const reach = length - Math.sqrt((BALL + .005) ** 2 - (BALL - shoe.y) ** 2)
+  if (!(reach > 0 && reach <= maxCorrection)) return
+  const weight = Math.min(1, (5 - marker.delay) / 4)
+  return { x: x * reach * weight / length, z: z * reach * weight / length }
+}
+
 /** Re-evaluate after movement and before advancing this tick's cursor or ball. */
 export function planTouch(id: number, tick: number, r: Runner, i: Intent, b: Football, c: Cursor,
-  set: MotionSet, rates: Record<ActionId, number>, after: ActionId, afterPhase: number,
+  set: MotionSet, rates: Rates, after: ActionId, afterPhase: number,
   obstacles: readonly Body[]): Plan | null {
-  const pair = upcoming(c, set, rates, after, afterPhase)
+  const pair = upcoming(c, set, rates, after, afterPhase, r, i)
   if (!pair) return null
   const [hit, next] = pair
   const ball = predictRoll(b, hit.delay, obstacles)
   if (!ball) return null
-  for (let t = 0; t < hit.delay; t++) r = moveRunner(r, i)
-  if (!reachable(r, hit.touch, ball)) return null
-  for (let t = hit.delay; t < next.delay; t++) r = moveRunner(r, i)
-  const target = receptionCenter(r, next.touch, next.action)
+  if (!reachable(hit.runner, hit.touch, ball)) return null
+  const target = receptionCenter(next.runner, next.touch, next.action)
   const limit = speedLimits[i.mode]
   if (!target || !solveRoll(ball, target, next.delay - hit.delay, limit, obstacles)) return null
   return {
     id, epoch: hit.epoch, cycle: hit.cycle, index: hit.index, foot: hit.touch.foot, surface: hit.touch.surface,
-    due: tick + hit.delay, nextDue: tick + next.delay, target, limit,
+    due: tick + hit.delay, nextDue: tick + next.delay, target, limit, adjustment: swing(hit, ball),
   }
 }

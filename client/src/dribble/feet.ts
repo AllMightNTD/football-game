@@ -1,4 +1,5 @@
 import { Quaternion, Vector3, type Object3D } from 'three'
+import { BALL, type Point } from '../../../shared/physics.ts'
 import type { Cursor } from '../../../shared/dribble/events.ts'
 import type { Foot, MotionSet, Surface, Vec3 } from '../../../shared/dribble/motion.ts'
 
@@ -126,6 +127,28 @@ export function makeFeet(rig: Object3D, set: MotionSet) {
     return point(foot, surface).toArray()
   }
 
+  // Keep both swinging boots clear of the projected end-of-tick ball. The inner
+  // toe-box corner of the striker mesh can pass closer than either tagged point.
+  function swing(centre: Vector3, active?: Foot, adjustment?: Point) {
+    for (const foot of sides) {
+      const chain = legs[foot]
+      if (chain.weight === 1) continue
+      const delta = foot === active && adjustment ? new Vector3(adjustment.x, 0, adjustment.z) : new Vector3()
+      const inside = point(foot, 'inside')
+      const corner = chain.ankle.localToWorld(new Vector3(foot === 'L' ? .047 : -.047, .183, .045))
+      inside.add(delta).sub(centre)
+      corner.add(delta).sub(centre)
+      const offset = inside.lengthSq() < corner.lengthSq() ? inside : corner
+      const radius = BALL + .003
+      if (offset.lengthSq() < radius * radius) {
+        const target = Math.sqrt(radius * radius - offset.y ** 2)
+        const correction = target - offset.setY(0).length()
+        delta.add(offset.setLength(correction))
+      }
+      if (delta.lengthSq() > 0 && delta.length() <= maxCorrection) place(chain, delta, false)
+    }
+  }
+
   // Interpolation already includes release. Re-pin only continuous plants on the scratch pose.
   function sample(copy: Object3D, foot: Foot, surface: Surface) {
     for (const side of sides) {
@@ -140,5 +163,5 @@ export function makeFeet(rig: Object3D, set: MotionSet) {
     return ankle.localToWorld(new Vector3(...set.offsets[foot][surface]))
   }
 
-  return { restore, solve, read, reset, sample }
+  return { restore, solve, read, reset, sample, swing }
 }
