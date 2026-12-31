@@ -3,13 +3,16 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { AnimationMixer, Box3, LoopOnce, SkinnedMesh, Vector3, type Bone } from 'three'
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
-import { beforeAll, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { buildDribble, readDribblePair } from '../scripts/build-dribble.ts'
+import { runProcess } from '../server/blender/bridge.ts'
 import { loadSpec } from '../server/blender/characters.ts'
+import { findBlender, readConfig } from '../server/blender/discover.ts'
 import { parseMotion, type ActionId, type Foot, type MotionSet, type Surface } from '../shared/dribble/motion.ts'
 
-let glb: GLTF, meta: MotionSet
+let glb: GLTF, meta: MotionSet, source: string
 const bones = new Map<string, Bone>()
+const meshes: SkinnedMesh[] = []
 const feet = ['L', 'R'] as const
 
 // Interrupt publication at a deterministic filesystem boundary, after real replacements.
@@ -19,20 +22,21 @@ vi.mock('node:fs/promises', async importOriginal => {
 })
 
 beforeAll(async () => {
-  const out = await mkdtemp(join(tmpdir(), 'phui-dribble-'))
-  try {
-    await buildDribble(out)
-    expect((await stat(join(out, 'player.blend'))).size).toBeGreaterThan(1000)
-    meta = parseMotion(JSON.parse(await readFile(join(out, 'motion.json'), 'utf8')))
-    const bytes = await readFile(join(out, 'player.glb'))
-    glb = await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length), '')
-    glb.scene.traverse(node => {
-      if ((node as Bone).isBone) bones.set(node.userData.name ?? node.name, node as Bone)
-    })
-  } finally {
-    await rm(out, { recursive: true, force: true })
-  }
+  source = await mkdtemp(join(tmpdir(), 'phui-dribble-'))
+  await buildDribble(source)
+  expect((await stat(join(source, 'player.blend'))).size).toBeGreaterThan(1000)
+  meta = parseMotion(JSON.parse(await readFile(join(source, 'motion.json'), 'utf8')))
+  const bytes = await readFile(join(source, 'player.glb'))
+  glb = await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length), '')
+  glb.scene.traverse(node => {
+    if ((node as Bone).isBone) bones.set(node.userData.name ?? node.name, node as Bone)
+    if (node instanceof SkinnedMesh) meshes.push(node)
+  })
 }, 130000)
+
+afterAll(async () => {
+  if (source) await rm(source, { recursive: true, force: true })
+})
 
 function pose(id: ActionId) {
   const mixer = new AnimationMixer(glb.scene)
@@ -54,6 +58,74 @@ function position(name: string) {
 function shoe(foot: Foot, surface: Surface) {
   return bones.get('Foot.' + foot)!.localToWorld(new Vector3(...meta.offsets[foot][surface]))
 }
+
+it.each(feet)('locates all four %s offsets on the exported shoe in bind space', foot => {
+  const skeleton = meshes[0]!.skeleton
+  const ankle = bones.get('Foot.' + foot)!
+  const toe = bones.get('Toe.' + foot)!
+  const bind = skeleton.boneInverses[skeleton.bones.indexOf(ankle)]!.clone().invert()
+  // Split normals can duplicate vertices. Count each geometric point once.
+  const unique = new Map<string, Vector3>()
+  for (const mesh of meshes) {
+    const positions = mesh.geometry.getAttribute('position')
+    const joints = mesh.geometry.getAttribute('skinIndex')
+    for (let i = 0; i < positions.count; i++) {
+      const joint = mesh.skeleton.bones[joints.getX(i)]
+      if (joint !== ankle && joint !== toe) continue
+      const point = new Vector3().fromBufferAttribute(positions, i).applyMatrix4(mesh.bindMatrix)
+      unique.set(point.toArray().join(), point)
+    }
+  }
+  const points = [...unique.values()]
+  const bounds = new Box3().setFromPoints(points)
+  const centroid = (ps: Vector3[]) => ps.reduce((sum, p) => sum.add(p), new Vector3()).divideScalar(ps.length)
+  const marker = (surface: Surface) => new Vector3(...meta.offsets[foot][surface]).applyMatrix4(bind)
+  const tip = centroid(points.filter(p => p.z >= bounds.max.z - .00001))
+  const base = centroid(points.filter(p => p.y <= bounds.min.y + .00001))
+  expect(marker('toe').distanceTo(tip)).toBeLessThan(.005)
+  expect(marker('sole').distanceTo(base)).toBeLessThan(.005)
+  // Look for the wide side walls of the upper, clear of both the sole and laces.
+  const walls = points.filter(p => p.z > base.z + (tip.z - base.z) / 2 && p.y > .05 && p.y < .09)
+  for (const side of ['inside', 'outside'] as const) {
+    const direction = (foot === 'L' ? 1 : -1) * (side === 'outside' ? 1 : -1)
+    const edge = walls.reduce((a, b) => direction * (a.x - b.x) > 0 ? a : b)
+    expect(marker(side).distanceTo(edge), side).toBeLessThan(.005)
+  }
+})
+
+it('rests the independent guide against the animated inside forefoot at Dribble frame zero', async () => {
+  const config = await readConfig()
+  const { path } = await findBlender(config, [])
+  const log = await runProcess(path, [
+    '-b', '--factory-startup', join(source, 'player.blend'), '--python-exit-code', '1', '--python-expr', `
+import bpy, json
+ball = bpy.data.collections["Reference"].objects["Reference.Ball"]
+assert ball.parent is None and not ball.constraints and not ball.animation_data
+x, y, z = ball.matrix_world.translation
+print("GUIDE=" + json.dumps([x, z, -y, *ball.dimensions]))
+`,
+  ], config.timeoutMs)
+  expect(log.code, log.stdout + log.stderr).toBe(0)
+  const guide: number[] = JSON.parse(/^GUIDE=(.*)$/m.exec(log.stdout)![1]!)
+  const center = new Vector3().fromArray(guide)
+  expect(center.x).toBeCloseTo(0, 5)
+  expect(center.y).toBeCloseTo(.215, 5)
+  for (const diameter of guide.slice(3)) expect(diameter).toBeCloseTo(.43, 5)
+  pose('Dribble')(0)
+  const point = new Vector3()
+  let nearest = Infinity
+  for (const mesh of meshes) {
+    mesh.skeleton.update()
+    for (let i = 0; i < mesh.geometry.getAttribute('position').count; i++) {
+      mesh.localToWorld(mesh.getVertexPosition(i, point))
+      nearest = Math.min(nearest, center.distanceTo(point))
+    }
+  }
+  expect(nearest).toBeCloseTo(.215, 5)
+  const inside = shoe('R', 'inside')
+  expect(center.z).toBeGreaterThan(inside.z)
+  expect(center.distanceTo(inside)).toBeCloseTo(.215, 2)
+}, 130000)
 
 it('retains the previous player when the matching metadata path cannot be replaced', async () => {
   const out = await mkdtemp(join(tmpdir(), 'phui-dribble-publish-'))

@@ -193,7 +193,10 @@ def shoe_geometry(player, bones):
         foot = bones["Foot"+side]
         sole = [v.co.copy() for v in parts["Sole"+side].data.vertices]
         soles[side] = [point-foot.head_local for point in sole]
-        forefoot = [v.co for v in parts["Footwear"+side].data.vertices if v.co.y < -.12]
+        # The widest rim overlaps the sole. Measure the exposed upper instead.
+        rim = max(p.z for p in sole)
+        forefoot = [v.co for v in parts["Footwear"+side].data.vertices
+                    if v.co.y < -.12 and v.co.z > rim]
         bottom = min(p.z for p in sole)
         front = min(p.y for p in sole)
         base = [p for p in sole if p.z == bottom]

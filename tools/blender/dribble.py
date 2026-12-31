@@ -15,11 +15,22 @@ from dribble_actions import bake_dribble
 import rig
 
 
-def reference_ball(scene, contact):
-    """Place a wire guide tangent to the first touch, in a separate collection."""
-    x, height, forward = contact["shoe"]
+def reference_ball(scene, player):
+    """Roll the guide back along the centre line until it meets either boot."""
     radius = .215
-    lead = forward + (radius**2 - x**2 - (radius-height)**2)**.5
+    scene.frame_set(0)
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    tangents = []
+    for part in player.parts:
+        if not part.name.startswith(("Footwear.", "Sole.", "Boot.", "Lace.", "Sandal.")):
+            continue
+        posed = part.evaluated_get(depsgraph)
+        for vertex in posed.data.vertices:
+            x, y, z = posed.matrix_world @ vertex.co
+            reach = radius**2 - x**2 - (z-radius)**2
+            if reach >= 0:
+                tangents.append(-y + reach**.5)
+    lead = max(tangents)
     guides = bpy.data.collections.new("Reference")
     scene.collection.children.link(guides)
     bpy.ops.mesh.primitive_uv_sphere_add(radius=radius, location=(0, -lead, radius))
@@ -44,7 +55,7 @@ def build(spec, out):
     player.face()
     armature, _ = rig.bind(player)
     data = bake_dribble(player, armature)
-    reference_ball(scene, data["clips"]["Dribble"]["contacts"][0])
+    reference_ball(scene, player)
 
     bpy.ops.object.select_all(action='DESELECT')
     armature.select_set(True)
