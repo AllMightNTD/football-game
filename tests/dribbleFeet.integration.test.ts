@@ -83,6 +83,49 @@ it.each([{ x: 1, z: 0 }, { x: -1, z: 0 }, { x: 0, z: -1 }])(
     sim.dispose()
   })
 
+it.each(['normal', 'close'] as const)('keeps the %s outer support reachable on a delayed turn', async mode => {
+  const { scene, animations } = await model()
+  const sim = createSimulation(scene, animations, set)
+  for (const delay of [1, 26, 49]) {
+    for (const dir of [{ x: -1, z: 0 }, { x: Math.SQRT1_2, z: -Math.SQRT1_2 }]) {
+      sim.reset()
+      const anchors: Partial<Record<Foot, Vector3>> = { L: shoe(scene, 'L') }
+      let slip = 0
+      let reachable = true
+      for (let i = 0; i < delay + 45; i++) {
+        const phase = sim.cursor.cycles % 1
+        sim.tick({ mode, dir: i < delay ? forward : dir })
+        for (const foot of sides) {
+          const start = foot === 'L' ? 0 : .5
+          if (phase >= start && phase < start + 8 / 44) {
+            const p = shoe(scene, foot)
+            const anchor = anchors[foot] ??= p
+            slip = Math.max(slip, p.distanceTo(anchor))
+            reachable &&= sim.supportReachable
+          } else delete anchors[foot]
+        }
+      }
+      expect(slip).toBeLessThanOrEqual(.025)
+      expect(reachable).toBe(true)
+      expect(sim.runner.facing.x).toBeCloseTo(dir.x, 5)
+      expect(sim.runner.facing.z).toBeCloseTo(dir.z, 5)
+    }
+  }
+  sim.dispose()
+})
+
+it('keeps a diagonal heading while braking on a planted foot', async () => {
+  const { scene, animations } = await model()
+  const sim = createSimulation(scene, animations, set)
+  for (let i = 0; i < 60; i++) sim.tick({ mode: 'close', dir: { x: -Math.SQRT1_2, z: -Math.SQRT1_2 } })
+  const heading = sim.runner.facing
+  for (let i = 0; i < 10; i++) sim.tick({ mode: 'close', dir: { x: 0, z: 0 } })
+  expect(sim.runner.facing.x).toBeCloseTo(heading.x, 5)
+  expect(sim.runner.facing.z).toBeCloseTo(heading.z, 5)
+  expect(sim.cursor.action).toBe('Idle')
+  sim.dispose()
+})
+
 it('solves fractional samples on a copy without moving the anchor or advancing release', async () => {
   const { scene, animations } = await model()
   const reference = await model()

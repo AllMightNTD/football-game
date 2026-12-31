@@ -46,7 +46,7 @@ const start = () => freezeRunner({ ...origin(), facing: { x: 0, z: 1 } })
 export function createSimulation(rig: Object3D, clips: AnimationClip[], set: MotionSet) {
   const feet = makeFeet(rig, set)
   const animator = makeAnimator(rig, clips, set)
-  feet.solve(animator.cursor)
+  let supportReachable = feet.solve(animator.cursor)
   const view = clone(rig)
   const nodes: Object3D[] = []
   view.traverse(node => nodes.push(node))
@@ -71,13 +71,30 @@ export function createSimulation(rig: Object3D, clips: AnimationClip[], set: Mot
   snapshot()
 
   let runner = start()
+  let launchEnd = 0
+  function steer(intent: Intent): Intent {
+    const { action, cycles } = animator.cursor
+    if (action !== 'Dribble' || (intent.dir.x === 0 && intent.dir.z === 0)) return intent
+    const phase = cycles % 1
+    const plant = set.clips.Dribble.footLocks.find(l => l.startPhase <= phase && phase < l.endPhase)
+    if (!plant) return intent
+    const { facing: f } = runner, { dir } = intent
+    const turn = -Math.atan2(f.x * dir.z - f.z * dir.x, f.x * dir.x + f.z * dir.z)
+    const outward = plant.foot === 'L' ? -1 : 1
+    // The Idle anchor starts closer to the hip than a running plant. Reserve reach for push-off.
+    const limit = (cycles < launchEnd ? 24 : 360) * Math.PI / 180 / HZ
+    if (outward * turn <= limit) return intent
+    const heading = Math.atan2(f.x, f.z) + outward * limit
+    return { ...intent, dir: { x: Math.sin(heading), z: Math.cos(heading) } }
+  }
+
   const hits: Sample[] = []
   function tick(intent: Intent) {
     snapshot()
     feet.restore()
     hits.length = 0
     const facing = runner.facing
-    runner = freezeRunner(moveRunner(runner, intent))
+    runner = freezeRunner(moveRunner(runner, steer(intent)))
     rig.position.set(runner.x, 0, runner.z)
     rig.rotation.y = Math.atan2(runner.facing.x, runner.facing.z)
     const mps = speed(runner)
@@ -90,10 +107,11 @@ export function createSimulation(rig: Object3D, clips: AnimationClip[], set: Mot
         phase = set.clips.Dribble.footLocks.find(lock => lock.foot === 'R')!.startPhase
       }
       animator.select(id, intent.mode, phase)
+      launchEnd = set.clips[id].footLocks.find(l => l.startPhase <= phase && phase < l.endPhase)?.endPhase ?? 0
     }
     const from = animator.cursor
     const markers = animator.step(mps)
-    feet.solve(from)
+    supportReachable = feet.solve(from)
     for (const hit of markers) {
       const fraction = (hit.at - from.cycles) / (animator.cursor.cycles - from.cycles)
       const { foot, surface, shoe } = hit.touch
@@ -111,12 +129,13 @@ export function createSimulation(rig: Object3D, clips: AnimationClip[], set: Mot
 
   function reset() {
     feet.reset()
+    launchEnd = 0
     runner = start()
     hits.length = 0
     rig.position.setScalar(0)
     rig.quaternion.identity()
     animator.reset()
-    feet.solve(animator.cursor)
+    supportReachable = feet.solve(animator.cursor)
     snapshot()
     render(0)
   }
@@ -124,6 +143,7 @@ export function createSimulation(rig: Object3D, clips: AnimationClip[], set: Mot
   return {
     tick, render, reset, dispose: animator.dispose, view, hits,
     get runner() { return runner },
+    get supportReachable() { return supportReachable },
     get cursor() { return animator.cursor },
   }
 }
