@@ -1,3 +1,4 @@
+import { timings } from '../shared/shots.ts'
 import { describe, expect, it } from 'vitest'
 import {
   BALL, DT, END, HZ, MAX_KICK_SPEED, MOUTH, PLAYER, SIDE, fixedClock,
@@ -76,6 +77,8 @@ describe('training simulation', () => {
     const idle = neutral()
     stepPractice(state, { ...idle, shoot: true })
     expect(state.players[2]!.animation).toBe('kick')
+    for(let t=1;t<timings.tap.contact;t++) stepPractice(state,idle)
+    expect(state.release?.kind).toBe('tap')
     state.ball.x=END+.1
     for (let i=0; i<180 && !state.pause; i++) stepPractice(state,idle)
     expect(state.score).toEqual([1,0])

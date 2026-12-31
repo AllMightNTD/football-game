@@ -35,7 +35,11 @@ describe('authoritative match',() => {
     host.submit(2,{...packet(1),dx:0,charging:true})
     host.submit(2,{...packet(2),dx:0,shoot:true,action:'chip'})
     host.step()
-    const a = host.step()!
+    const wind=host.step()!
+    expect(wind.state.effect).toBeUndefined()
+    expect(wind.state.players[2]!.windup).toBeGreaterThan(0)
+    let a=wind
+    for (let t=0;t<15 && !a.state.effect;t++) a=host.step()??a
     expect(a.state.effect?.kind).toBe('chip')
     host.step()
     host.step()

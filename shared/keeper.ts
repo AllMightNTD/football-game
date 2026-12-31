@@ -1,9 +1,11 @@
+import { blockedBy } from './shots.ts'
 import { END, HZ, MOUTH, clamp, distance, speed, type Point, type Team } from './physics.ts'
 import { draw, KEEPER } from './tuning.ts'
 import type { Practice, Player } from './training.ts'
 
 export interface Keeper {
   mode: 'idle'|'track'|'ready'|'dive'|'collect'|'hold'|'recover'
+  readTick?:number
   reaction:number
   timer:number
   offset:number
@@ -18,6 +20,7 @@ export function inArea(p:Point,team:Team) {
 export function hold(s:Practice, team:Team) {
   const p=s.players[6+team]!, k=p.keeper!
   k.mode='hold'
+  p.facing={x:team?-1:1,z:0}
   k.timer=0
   p.vx=p.vz=0
   p.animation='idle'
@@ -41,6 +44,10 @@ export function updateKeeper(s:Practice,p:Player) {
   }
   const toward=-b.vx*dir
   const eta=toward>1 ? (p.x-b.x)/b.vx : Infinity
+  if (s.release && s.release.tick!==k.readTick && s.players[s.release.slot]!.team!==p.team) {
+    k.readTick=s.release.tick
+    k.reaction=0
+  }
   const danger=eta>=0 && eta<1.45 && toward>6
   const prepare=s.players.some(a=>a.team!==p.team && (a.charge || a.windup))
   const collect=depth>=0 && depth<4.3 && inArea(b,p.team) && speed(b)<7 && Math.abs(b.z)<MOUTH+1
@@ -99,6 +106,7 @@ export function saveAttempt(s:Practice) {
   const chance=clamp(cfg.save + (17-v)*.012 - .17*(gap/spread)**2 - (late ? .2 : 0),.12,.99)
   k.mode='recover'; k.timer=diving?31:18
   if (v>6 && draw(s)>chance) { p.animation='hit'; return false }
+  blockedBy(s,index)
   const backpass=s.players[s.lastTouch]?.team===p.team
   if (!backpass && (v<=6 || draw(s)<cfg.catch-(v-15)*.015-(diving ? .13 : 0))) {
     hold(s,p.team)

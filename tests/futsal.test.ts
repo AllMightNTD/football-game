@@ -1,3 +1,4 @@
+import { timings } from '../shared/shots.ts'
 import { describe,expect,it } from 'vitest'
 import { Float32BufferAttribute } from 'three'
 import { keyboard } from '../client/src/controls.ts'
@@ -91,6 +92,8 @@ describe('open pitch',()=>{
     expect(s.setPiece?.team).toBe(1)
     s.selected=s.setPiece!.taker
     stepPractice(s,{...idle,shoot:true})
+    for(let i=1;i<timings.stationary.contact;i++) stepPractice(s,idle)
+    expect(s.restricted).toBe(s.selected)
     s.ball={...origin(),x:-END-.18,vx:-10}
     stepPractice(s,idle)
     expect(s.score).toEqual([0,0])
@@ -124,6 +127,8 @@ describe('open pitch',()=>{
       expect(s.setPiece?.kind).toBe(kind==='ten'?'indirect':'penalty')
     }
     stepPractice(s,{...idle,z:1,shoot:true})
+    expect(speed(s.ball)).toBe(0)
+    for(let i=1;i<timings.stationary.contact;i++) stepPractice(s,idle)
     expect(s.setPiece).toBeUndefined()
     expect(s.ball.vz).toBeGreaterThan(0)
   })

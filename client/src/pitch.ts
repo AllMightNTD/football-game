@@ -1,3 +1,7 @@
+import { poseLayer } from './poseLayer.ts'
+import { anchorAt } from '../../shared/shotPose.ts'
+import { timings } from '../../shared/shots.ts'
+import { CAMERA, chaseAxis, damping, traceBall } from './camera.ts'
 import { skillFX } from './skillFX.ts'
 import { netMotion } from './net.ts'
 import {
@@ -28,7 +32,7 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
   const renderer = new WebGLRenderer({ canvas, context })
   const scene = new Scene()
   const wide = new OrthographicCamera(-1,1,1,-1,.1,160)
-  const follow = new PerspectiveCamera(27,1,.15,125)
+  const follow = new PerspectiveCamera(CAMERA.fov,1,.15,125)
   const sun = new DirectionalLight(0xffecd4,2.05)
   sun.position.set(-10,19,8)
   scene.add(sun, new HemisphereLight(0xfffbef,0xb5ceeb,1.58))
@@ -54,13 +58,14 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
   let cached = false, cachedView = ''
   let focus = 1, zoom = 1, flight = 0
   function magnify(direction: number) {
-    zoom = clamp(zoom * Math.exp(Math.sign(direction)*.105),.65,1.65)
+    zoom = clamp(zoom * Math.exp(Math.sign(direction)*.105),CAMERA.zoomMin,CAMERA.zoomMax)
   }
   const squad = state.players.map((player,slot) => {
     const index = models.findIndex(m => m.role === player.role)
     const model = models[index]!, asset = assets[index]!
     const body = clone(asset.scene)
     const slide = slidePose(body)
+    const layer=poseLayer(body)
     const motion = createMotion(body, asset.animations, animations)
     celShade(body,model.outfit.shirtColor,player.team,slot===0 || slot===3)
     const contact = shadow(1.55,1.01)
@@ -74,7 +79,8 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
       body.visible = Math.abs(center.x)<1.4 && Math.abs(center.y)<1.7 && center.z<1
       contact.visible = cast.visible = body.visible
       if (!body.visible) return
-      const wind = p.charge && p.animation === 'idle'
+      layer.clear()
+      const wind = !p.swing && p.charge && p.animation === 'idle'
       let drop = 0
       if (p.animation === 'dive' && !p.keeper) {
         if (clip !== 'dive') motion.stop()
@@ -82,23 +88,25 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
         const weight = MathUtils.smoothstep(Math.min((34-p.recovery)/8,p.recovery/15),0,1)
         slide(weight)
         drop = (model.bodyType.legLength-.2)*weight*weight
-      } else if (p.windup || wind) {
+      } else if (wind) {
         clip = undefined
-        motion.pose('kick',p.windup ? 3+6*p.charge/1.3 : Math.min(7,p.charge*20),dt)
+        motion.pose('kick',Math.min(3,p.charge*8),dt)
       } else {
-        if (p.animation !== clip) {
-          clip = p.animation
+        const base=p.swing?'idle':p.animation
+        if (base !== clip) {
+          clip = base
           motion.play(clip,clip === 'kick' ? 11 : clip === 'pass' ? 8 : clip==='dive' ? 7 : undefined,true)
         }
         motion.advance(Math.min(dt,.085))
       }
+      const lift=layer.sample(p,dt)
       const cut = p.burst && p.animation === 'sprint'
-      const lean=cut ? -.27 : p.windup ? .16*p.charge/1.3 : 0
+      const lean=cut ? -.27 : 0
       body.rotation.z+=(lean-body.rotation.z)*(dt ? 1-Math.exp(-21*dt) : 1)
-      body.position.set(p.x,-drop,p.z)
-      const angle = Math.atan2(p.facing.x,p.facing.z) - (clip === 'idle' ? .41*p.facing.x : 0)
+      body.position.set(p.x,lift-drop,p.z)
+      const angle = Math.atan2(p.facing.x,p.facing.z) - (clip === 'idle' && !p.swing ? .41*p.facing.x : 0)
       const diff = angle - body.rotation.y
-      body.rotation.y += Math.atan2(Math.sin(diff),Math.cos(diff)) * (dt ? 1-Math.exp(-21*dt) : 1)
+      body.rotation.y += Math.atan2(Math.sin(diff),Math.cos(diff)) * (p.swing && p.windup<=2 ? 1 : dt ? 1-Math.exp(-21*dt) : 1)
       contact.position.set(p.x,.025,p.z)
       cast.position.set(p.x+.43,.02,p.z-.32)
     }
@@ -107,6 +115,7 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
   ball.scale.setScalar(BALL)
   scene.add(ball,contact)
   const ctx = overlay.getContext('2d')!
+  const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)')
   const drawKick = kickFX(ctx)
   const drawSkills=skillFX(ctx)
   let width = 0, height = 0, positionX = 0, positionZ = 0
@@ -154,7 +163,7 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
     const b = state.ball
     const aspect = width/height
     const portrait = aspect < .96
-    const angle = MathUtils.degToRad(close ? 28 : 49)
+    const angle = MathUtils.degToRad(close ? CAMERA.pitch : CAMERA.widePitch)
     const sine = Math.sin(angle)
     const camera = close ? follow : wide
     // A long strike temporarily follows the ball. Off-ball LAN players keep their own view.
@@ -162,29 +171,26 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
     const ownShot = state.lastTouch === state.selected && kick && (state.ticks-kick.tick < 95 || state.pause>0)
     const airborne = b.y ?? 0
     const chase = !!state.pause || (!!ownShot && speed(b)>10)
-    const ease = dt ? 1-Math.exp(-7*dt) : 1
+    const ease = damping(CAMERA.framing,dt)
     flight += (Number(chase)-flight)*ease
-    const scale = zoom*(1+.12*Math.min(1,speed(p)/8)+.22*flight)
+    const scale = zoom*(1+CAMERA.sprintZoom*Math.min(1,speed(p)/8)+CAMERA.shotZoom*flight)
     focus += (scale-focus)*ease
-    const span = close ? Math.max(8.4,Math.min(18,8.3*aspect))*focus
+    const baseline=2*CAMERA.distance*Math.tan(MathUtils.degToRad(CAMERA.fov/2))
+    const span = close ? Math.max(8.4,baseline*aspect)*focus
       : portrait ? 17.5 : Math.max(46.5, 21.2*aspect)
     const half = span/2
     const heightHalf = half/aspect
     const radius = close ? Math.max(.7,half*.45) : 0
-    const ahead = (pos: number, player: number, ball: number, v: number, runner: number, limit: number) => {
-      const local = player + clamp((ball-player)*.42+runner*.15,-radius,radius)
-      const target = clamp(local+(ball+v*.116-local)*flight,-limit,limit)
-      const pan = dt ? 1-Math.exp(-11*dt) : 1
-      return pos + (target-pos)*pan
-    }
-    positionX = ahead(positionX,p.x,b.x,b.vx,p.vx,close ? END-1 : Math.max(0,END+2.15-half))
-    positionZ = ahead(positionZ,p.z,b.z,b.vz,p.vz,close ? SIDE-1.12 : Math.max(0,SIDE+1.7-heightHalf/sine))
+    positionX=chaseAxis(positionX,p.x,b.x,b.vx,p.vx,close ? END-1 : Math.max(0,END+2.15-half),radius,flight,dt)
+    positionZ=chaseAxis(positionZ,p.z,b.z,b.vz,p.vz,close ? SIDE-1.12 : Math.max(0,SIDE+1.7-heightHalf/sine),radius,flight,dt)
     if (close) {
       const range = heightHalf / Math.tan(MathUtils.degToRad(follow.fov/2))
       const y = .74+Math.min(.68,airborne*.27)*flight
+      // Put the selected player's feet near mid-screen, clear of the lower HUD.
+      const centerZ=positionZ+CAMERA.foreground*Math.min(1,focus)
       follow.aspect = aspect
-      follow.position.set(positionX,y+range*sine,positionZ+range*Math.cos(angle))
-      follow.lookAt(positionX,y,positionZ)
+      follow.position.set(positionX,y+range*sine,centerZ+range*Math.cos(angle))
+      follow.lookAt(positionX,y,centerZ)
     } else {
       wide.left = -half
       wide.right = half
@@ -275,8 +281,34 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
       ctx.fillRect(head.x-29,head.y-21,58*state.charge/1.3,5)
     }
     ctx.restore()
+    // Short exposure streak sampled from the same right toe track as the impulse.
+    if (!reduceMotion.matches) for (const player of state.players) {
+      const a=player.swing
+      if (!a || a.kind!=='power' || Math.abs(a.frame-timings.power.contact)>6) continue
+      ctx.save()
+      ctx.lineCap='round'
+      for (let n=4;n>=0;n--) {
+        const tip=anchorAt(player.role,{...a,frame:a.frame-n})
+        const q=project(player.x+a.aim.x*tip.z+a.aim.z*tip.x,tip.y,player.z+a.aim.z*tip.z-a.aim.x*tip.x)
+        if (n!==4) {
+          ctx.lineWidth=(1-n/5)*r*.29
+          ctx.strokeStyle='rgba(229,179,255,'+(.55-n*.13)+')'
+          ctx.lineTo(q.x,q.y); ctx.stroke()
+        }
+        ctx.beginPath();ctx.moveTo(q.x,q.y)
+      }
+      ctx.restore()
+    }
     drawSkills(state,project,width/span)
     drawKick(state,project,width/span)
+    const at=project(ball.position.x,ball.position.y,ball.position.z)
+    const br=Math.abs(project(ball.position.x+BALL,ball.position.y,b.z).x-at.x)
+    const crowded=state.players.some(actor=>{
+      if (actor.z<b.z-.12 || actor.z>b.z+3.5) return false
+      const base=project(actor.x,0,actor.z)
+      return Math.abs(base.x-at.x)<br*2.5 && at.y<=base.y+br && at.y>=project(actor.x,2,actor.z).y-br
+    })
+    if (crowded || Math.abs(b.x)>END-.85 || b.z>SIDE-.95) traceBall(ctx,at,br)
     if (close || portrait) {
       const w = Math.min(154,width*.31), h = w*.5
       ctx.save()

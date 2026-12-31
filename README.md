@@ -2,7 +2,7 @@
 
 Bản web **3v3 futsal** chạy trực tiếp trong trình duyệt máy tính có WebGL 2. Mở [sảnh chính](http://localhost:3000) để tạo phòng LAN hoặc [sân tập](http://localhost:3000/training) để tập trên máy này.
 
-[Hướng dẫn bản futsal](./docs/futsal.md) · [Ảnh sân PC](./assets/previews/futsal-training.png) · [Kết quả](./assets/previews/futsal-result.png)
+[Hệ thống sút, camera, bảng thông số và checklist](./docs/shots.md) · [Hướng dẫn bản futsal](./docs/futsal.md) · [Ảnh sân PC](./assets/previews/shots-camera.png) · [Kết quả](./assets/previews/futsal-result.png)
 
 Mỗi đội có một cầu thủ cánh, một hậu vệ, một tiền đạo và một thủ môn AI. Trận LAN dùng chung mô phỏng trên máy chủ và hỗ trợ tối đa sáu người. Máy điều khiển những chỗ trống. Trong [Đội hình](http://localhost:3000/characters), bạn có thể chọn mẫu xuất phát cho sân tập. Trong phòng LAN, chọn ô trống hoặc đề nghị đổi vị trí với người chơi khác trước khi sẵn sàng.
 
@@ -187,8 +187,10 @@ Bộ phím mặc định dùng các thao tác quen thuộc của [FC Online](htt
 | R | Y | Kích hoạt kỹ năng đã chọn trước trận. |
 | D + F | Space + P | PowerShot khi kiểm soát bóng. Lấy đà 0,45 giây, hồi 12 giây. |
 | D | Space | Giữ để lấy lực tối đa trong 1,3 giây rồi thả để sút. Khi ở xa bóng, giữ để áp sát. |
-| Z + D | Z + Space | Cứa lòng. |
-| Q + D | Q + Space | Lốp bóng. |
+| D nhanh | Space nhanh | Chạm nhanh dưới 0,14 giây. Khi bóng trên không, nhấn nhả để volley. |
+| L | L | Tâng bóng để tập volley trong Tập tự do. |
+| D + Z | Space + Z | Cứa lòng. Giữ ↑ hoặc ↓ khi thả D để chọn chiều xoáy. |
+| D + X hoặc Q + D | Q + Space | Lốp bóng. |
 | Giữ D rồi nhấn S | Giữ Space rồi nhấn X | Giả sút và đẩy bóng theo hướng di chuyển. |
 | S | X | Chuyền sệt. Khi tập tự do, tự chuyển sang người nhận. |
 | W | F | Chọc khe đón đường chạy. |
