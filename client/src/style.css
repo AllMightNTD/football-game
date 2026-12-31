@@ -16,7 +16,7 @@ body::before, body::after {
   z-index: -1;
   pointer-events: none;
 }
-body::before { background: url('/ha-noi.png') center center / cover no-repeat; }
+body:where(.city)::before { background: url('/ha-noi.png') center center / cover no-repeat; }
 body::after {
   background: linear-gradient(90deg, #021624aa, #0617255c 26%, transparent 57%),
     linear-gradient(0deg, #021424c7 0%, transparent 16%, transparent 86%, #04132550 100%);

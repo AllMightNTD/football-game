@@ -159,11 +159,18 @@ test('PC selects each shot from the keyboard without sending a second kick',asyn
 test('saves PC graphics and bindings, flags conflicts and keeps the two layouts separate',async({page})=>{
   test.setTimeout(90000)
   await page.setViewportSize({width:1280,height:720})
+  const images:string[]=[]
+  page.on('request',req=>{
+    if(req.resourceType()==='image') images.push(new URL(req.url()).pathname)
+  })
   await page.goto('/training')
   const loaded=()=>expect(page.locator('#game')).toBeVisible({timeout:30000})
   await loaded()
+  expect(images).not.toContain('/ha-noi.png')
+  expect(images.filter(path=>path.includes('turf-'))).toEqual([expect.stringContaining('turf-2048')])
   await page.keyboard.press('F3')
   await expect(page.locator('#performance')).toContainText('FPS',{timeout:12000})
+  await expect(page.locator('#performance')).toContainText(/\d+×\d+ · \d+ khối · \d+ texture/)
   await page.keyboard.press('Escape')
   await page.locator('#quality').selectOption('fast')
   await page.locator('#key-editor summary').click()

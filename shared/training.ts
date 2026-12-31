@@ -261,12 +261,21 @@ export function planPass(s: Practice,index:number,kind:Pass,aim?:Point,local=fal
   const flight = clamp(Math.sqrt(range)*.34,.5,1.6)
   const power = high ? range/flight + 1 : Math.sqrt(11.6*range + (lead ? 43 : 14))
   // Keep the original power and the exact unassisted path, including restarts.
-  const strength=(local?ASSIST.practice:ASSIST.match).pass
+  const strength=ASSIST.enabled?(local?ASSIST.practice:ASSIST.match).pass:0
   const lift=high ? 7.5*flight : 0
   const assisted=aim && strength && !s.kickoffLocked && !s.setPiece
     ? assistPass(s,index,kind,aim,strength,power,lift,lead) : undefined
   return {direction:assisted?.direction??d,power,lift,receiver:assisted?.receiver,
     next:assisted?assisted.receiver?.slot:s.players.indexOf(target)}
+}
+
+export function passPreview(s: Practice, index: number, aim: Point, local: boolean) {
+  const p = s.players[index]
+  if (!ASSIST.enabled || !ASSIST.marker || !p || p.keeper || p.recovery || p.swing || p.windup ||
+      p.barState === 'charging' || s.charge > 0 || s.pause || s.kickoffLocked || s.setPiece ||
+      s.heldBy >= 0 || !inReach(p, s.ball)) return undefined
+  if (s.dribbler >= 0 && s.players[s.dribbler]!.team !== p.team) return undefined
+  return planPass(s, index, 'pass', aim, local).receiver
 }
 
 function passToMate(s: Practice, index: number, switchOnPass: boolean, kind: Pass,cmd?:Controls,local=false) {

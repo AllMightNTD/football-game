@@ -1,4 +1,5 @@
 import { HZ, clamp } from '../../shared/physics.ts'
+import { CURL } from '../../shared/tuning.ts'
 import { replayFile } from './archive.ts'
 import { icon } from './icons.ts'
 import { timeText } from './periods.ts'
@@ -9,6 +10,7 @@ import { playback,type MatchInfo } from './recording.ts'
 export async function showReplay(root:HTMLElement,info:MatchInfo,signal:AbortSignal) {
   if (signal.aborted) return
   const [file,settings]=await Promise.all([replayFile(info.id),readGameOptions()])
+  CURL.trail=settings.curlTrail
   if (!file) throw Error('Replay không còn trên máy.')
   const track=await playback(file,info)
   if (signal.aborted) return
@@ -79,6 +81,10 @@ export async function showReplay(root:HTMLElement,info:MatchInfo,signal:AbortSig
     }
   }
   function loop(now:number) {
+    if (!view.canRender(now)) {
+      if(playing) frame=requestAnimationFrame(loop)
+      return
+    }
     const dt=last?Math.min(.25,Math.max(0,(now-last)/1000)):0
     last=now
     const step=dt*Number(speed.value)

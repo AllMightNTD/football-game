@@ -16,11 +16,15 @@ export function keyboard(state: Practice, lan: boolean, reset: () => void, wasd:
   const label=(action:Action)=>caption(layout[action]!)
   // Attack-relative kick camera: Up is forward for both teams, Right is
   // +Z for red and -Z for blue. Movement still follows the pitch view.
-  function lockAim() {
+  function aim(x = 0, z = 0) {
+    if (x || z) return { x, z }
     const forward=Number(keys.has('up'))-Number(keys.has('down'))
     const right=Number(keys.has('right'))-Number(keys.has('left'))
     const scale=(state.players[state.selected]!.team?-1:1)/(Math.hypot(forward,right)||1)
-    input.aim={x:forward*scale,z:right*scale}
+    return {x:forward*scale,z:right*scale}
+  }
+  function lockAim() {
+    input.aim=aim()
   }
   function down(code: string) {
     const k = key(code)
@@ -124,5 +128,5 @@ export function keyboard(state: Practice, lan: boolean, reset: () => void, wasd:
     const items = (rows:string[][]) => rows.map(([k,title]) => '<span><kbd>'+k+'</kbd> '+title+'</span>').join('')
     return { bar: items(list), defense: items(defense), detail: items([...list.slice(0,6),...more]) }
   }
-  return { codes, key, label, down, up, sample, help, clear() { keys.clear(); input=neutral() } }
+  return { codes, key, label, aim, down, up, sample, help, clear() { keys.clear(); input=neutral() } }
 }

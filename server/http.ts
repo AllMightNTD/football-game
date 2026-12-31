@@ -9,7 +9,7 @@ import { attachNetwork, isHost } from './network.ts'
 
 const mime: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript',
-  '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff',
+  '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff',
   '.glb': 'model/gltf-binary', '.wasm': 'application/wasm', '.json': 'application/json',
 }
 

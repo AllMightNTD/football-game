@@ -14,7 +14,7 @@ import { teamNames, SLOT_ORDER, type RoomState } from '../../shared/protocol.ts'
 import { inReach, practice, restart, stepPractice } from '../../shared/training.ts'
 import { icon } from './icons.ts'
 import { pitchView } from './pitch.ts'
-import { POWER, POWER_BAR, fieldName, type Difficulty } from '../../shared/tuning.ts'
+import { ASSIST, CURL, POWER, POWER_BAR, fieldName, type Difficulty } from '../../shared/tuning.ts'
 import { keyboard } from './controls.ts'
 import { periods, timeText } from './periods.ts'
 import { practiceSkill, readGameOptions, saveGameOptions, readProfile, wasdSetting } from './profile.ts'
@@ -82,6 +82,8 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
         </div>
         <div class="perf-choice"><small id="special-hint"></small>
           <label><input type="checkbox" id="power-bar-toggle"> Thanh lực FC Online</label>
+          <label title="${lan ? 'Trận 3v3 dùng mức hỗ trợ của máy chủ' : ''}"><input type="checkbox" id="assist-toggle"> Hỗ trợ chuyền &amp; sút</label>
+          <label><input type="checkbox" id="curl-trail-toggle"> Vệt bóng xoáy</label>
           <label><input type="checkbox" id="show-performance"> Hiệu năng · F3</label></div>
         <small id="storage-alert" hidden>Trình duyệt chặn lưu. Thiết lập chỉ có hiệu lực trong lần chơi này.</small>
         <small class="camera-tip">Cuộn chuột để chỉnh khoảng cách. Dùng nút kính lúp để xem toàn sân.</small>
@@ -113,11 +115,17 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
     </main>`
   const get = <T extends HTMLElement = HTMLElement>(selector: string) => root.querySelector<T>(selector)!
   const wait = get('#wait')
-  const signal = lan?.abort.signal
+  const lifetime=lan?.abort??new AbortController()
+  const signal=lifetime.signal
+  if (!lan) window.addEventListener('pagehide',event=>{
+    if (!event.persisted) lifetime.abort()
+  },{signal})
   const leave = () => lan?.send({type:'leave'})
   try {
     const [profile,settings]=await Promise.all([readProfile(),readGameOptions()])
     POWER_BAR.enabled = settings.powerBar
+    ASSIST.enabled = lan ? true : settings.assist
+    CURL.trail = settings.curlTrail
     const state = lan?.state ?? practice(profile.role,true)
     if (!lan) state.seed=Math.floor(Math.random()*0x7fffffff)
     const picker=get<HTMLSelectElement>('#special-choice')
@@ -203,6 +211,21 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
       cancelPowerBar(state.players[state.selected]!,false)
       void saveOptions()
     }
+    const assistToggle=get<HTMLInputElement>('#assist-toggle')
+    assistToggle.disabled=!!lan
+    assistToggle.checked=lan ? true : settings.assist
+    assistToggle.onchange=()=>{
+      settings.assist=assistToggle.checked
+      ASSIST.enabled=settings.assist
+      void saveOptions()
+    }
+    const curlTrailToggle=get<HTMLInputElement>('#curl-trail-toggle')
+    curlTrailToggle.checked=settings.curlTrail
+    curlTrailToggle.onchange=()=>{
+      settings.curlTrail=curlTrailToggle.checked
+      CURL.trail=settings.curlTrail
+      void saveOptions()
+    }
     const stats=meter(root,lan)
     const panel=get('#performance')
     showStats.checked=settings.stats
@@ -220,7 +243,7 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
     const current = get('#active-player')
     const timer = get('time')
     const red = get('#reds'), blue = get('#blues')
-    let close = true, previous = 0, frame = 0, lastSelected = -1
+    let close = true, previous = 0, lastDraw=0, frame = 0, lastSelected = -1
     let pointer: number | undefined
     let x = 0, z = 0
     let lastRoom: RoomState | undefined
@@ -274,8 +297,13 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
     const abilities=skillHud(root,state,profile.audio)
     const skill=get('#skills'), skillName=get('#skills strong'), powerStatus=get('#skills span'), bar=get('#skills i')
     const call=get('#call'), foulCount=get('#match-line b')
+    let hudDirty=false
     function draw(dt: number) {
-      view.render(dt,close,lan?.room)
+      view.render(dt,close,lan?.room,false,controls.aim(x,z))
+      updateHud()
+    }
+    function updateHud() {
+      hudDirty=false
       showNetwork()
       if (state.selected !== lastSelected) {
         const model = view.models.find(m => m.role === state.players[state.selected]!.role)!
@@ -359,6 +387,7 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
       if (lan) lan.command(input)
       else {
         stepPractice(state,input)
+        hudDirty=true
         recording!.practice(state)
       }
     })
@@ -389,10 +418,19 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
       const dt = Math.min(.2,delta)
       previous = now
       if (!lan) advance(dt)
-      view.adapt(blocked || dialog.open ? 0 : dt)
-      lan?.sample(dt,now)
-      draw(dt)
-      stats(blocked || dialog.open ? 0 : delta,view.percent,view.calls)
+      // Frame pacing only affects presentation, not command sampling or AI.
+      if (!document.hidden && view.canRender(now)) {
+        const elapsed=lastDraw ? Math.max(0,(now-lastDraw)/1000) : 0
+        lastDraw=now
+        const renderDt=Math.min(.2,elapsed)
+        view.adapt(blocked || dialog.open ? 0 : renderDt)
+        lan?.sample(renderDt,now)
+        draw(renderDt)
+        stats(blocked || dialog.open ? 0 : elapsed,view.percent,view.calls,view.memory)
+      } else if (!document.hidden && hudDirty) {
+        // A busy GPU must not delay skill, cooldown or contact feedback.
+        updateHud()
+      }
       frame = requestAnimationFrame(loop)
     }
     function pause() {
@@ -412,7 +450,7 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
     }
     function resume() {
       dialog.close()
-      previous = 0
+      previous = lastDraw = 0
       cancelAnimationFrame(frame)
       frame = requestAnimationFrame(loop)
     }
@@ -422,7 +460,7 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
       restart(state)
       state.fouls=[0,0]
       for (const p of state.players) p.rest=p.reload=0
-      previous = 0
+      previous = lastDraw = 0
       draw(0)
     }
     get('#pause').onclick = pause
@@ -569,7 +607,7 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
       }
     }
     window.addEventListener('resize',() => { if (dialog.open) draw(0) },{signal})
-    signal?.addEventListener('abort',() => {
+    signal.addEventListener('abort',() => {
       window.clearInterval(inputTimer)
       cancelAnimationFrame(frame)
       dialog.close()

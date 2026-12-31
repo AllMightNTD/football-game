@@ -5,6 +5,7 @@ export const CURL = {
   bounceRetention:.82, impactRetention:.28, trail:true,
 }
 export const ASSIST = {
+  enabled:true,
   practice:{pass:.70,shot:.40,curl:.15}, match:{pass:.50,shot:.25,curl:.10},
   // Degrees, metres, fractions of pitch length.
   facingCone:45, keyCone:40, laneRadius:.85, blockedPenalty:60, distancePenalty:.15,

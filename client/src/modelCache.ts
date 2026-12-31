@@ -19,7 +19,8 @@ async function valid(data:ArrayBuffer,hash:string) {
 
 export async function loadModel(loader:GLTFLoader,name:string,hash:string) {
   const db=await database
-  const parse=(data:ArrayBuffer)=>loader.parseAsync(data.slice(0),'/models/')
+  // GLTFLoader extracts its own buffer views before transferring Draco chunks.
+  const parse=(data:ArrayBuffer)=>loader.parseAsync(data,'/models/')
   if (hash) {
     try {
       const item=memory.get(name) ?? await db?.get('assetCache',name)

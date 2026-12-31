@@ -3,7 +3,9 @@ import '@fontsource/be-vietnam-pro/700.css'
 import '@fontsource/be-vietnam-pro/900.css'
 
 const root = document.querySelector<HTMLElement>('#app')!
+if (location.pathname !== '/training') document.body.classList.add('city')
 if (location.pathname === '/training') {
+  document.body.classList.add('training')
   if (import.meta.env.DEV && new URLSearchParams(location.search).get('lab') === 'dribble') {
     void import('./dribble/lab.ts').then(({ showDribbleLab }) => showDribbleLab(root))
   } else {
