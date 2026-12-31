@@ -1,9 +1,10 @@
 import { advanceSwing, afterContact, requestShot } from './finish.ts'
+import { assistPass, passReach, type Receiver } from './assist.ts'
 import { barKindFor, begin, blockedBy, cancelPowerBar, interrupt, zoneFor, type Swing, type Style } from './shots.ts'
 import { activate, running, type Skill } from './skills.ts'
 import { award, boundary, foul, other, restartCommand, touch, type SetPiece } from './futsal.ts'
 import { distribute, keeper, saveAttempt, updateKeeper, type Keeper } from './keeper.ts'
-import { KICKOFF, POWER_BAR, SHOT_AIM, draw, type Difficulty, type PowerBarState, type PowerZone, type ShotBarKind } from './tuning.ts'
+import { ASSIST, KICKOFF, POWER_BAR, SHOT_AIM, draw, type Difficulty, type PowerBarState, type PowerZone, type ShotBarKind } from './tuning.ts'
 import type { ClipName, Role } from './character.ts'
 import {
   BALL, DT, END, HZ, PLAYER, SIDE, clamp, distance, origin, speed, stepBall,
@@ -12,9 +13,15 @@ import {
 
 export const techniques = ['through','loft','loftThrough','curl','chip','slide','tackle','feint','power','skill'] as const
 type Technique = typeof techniques[number]
-type Pass = 'pass' | 'through' | 'loft' | 'loftThrough'
+export type Pass = 'pass' | 'through' | 'loft' | 'loftThrough'
+export type KickInput={seq:number;tick:number;received:number;seed:number;aim:Point}
 type Kick = 'power' | 'shot' | Pass | 'curl' | 'chip'
 export interface Controls extends Point {
+  aim?: Point // World vector frozen at the kick event, independent of movement.
+  // Internal server decisions. These fields are never accepted over the wire.
+  stamp?:KickInput
+  passPlan?:ReturnType<typeof planPass>
+  heldTicks?:number
   action?: Technique
   shield?: boolean
   press?: boolean
@@ -66,8 +73,10 @@ export interface Practice {
   players: Player[]
   selected: number
   ball: Football
-  release?: Body & {y:number; tick:number; slot:number; kind:Style; power?:number; zone?:PowerZone}
-  effect?: Point & { y?:number; tick: number; kind: Kick; team: Team; power: number; direction: Point }
+  release?: Football & {y:number; tick:number; slot:number; kind:Style; power?:number; zone?:PowerZone;
+    stamp?:KickInput; side?:number; gauge?:number; assist?:Swing['assist']}
+  effect?: Point & { y?:number; tick: number; kind: Kick; team: Team; power: number; direction: Point;
+    receiver?:Receiver; stamp?:KickInput; lift?:number }
   score: [number, number]
   pause: number
   scorer?: Team
@@ -222,17 +231,19 @@ function passBall(s:Practice,i:number,direction:Point,power:number,kind:Pass,lif
   p.recovery=23
   touch(s,i)
   s.loose=12
-  const reach=BALL+PLAYER+.13
   Object.assign(s.ball,{
-    x:clamp(p.x+direction.x*reach,-END,END),
-    z:clamp(p.z+direction.z*reach,-SIDE+BALL,SIDE-BALL),
+    x:clamp(p.x+direction.x*passReach,-END,END),
+    z:clamp(p.z+direction.z*passReach,-SIDE+BALL,SIDE-BALL),
     vx:direction.x*power,vz:direction.z*power,spin:0,y:0,vy:lift,powered:false,
   })
   s.effect={tick:s.ticks,kind,power,team:p.team,direction,x:s.ball.x,z:s.ball.z}
   return true
 }
 
-function passToMate(s: Practice, index: number, switchOnPass: boolean, kind: Pass) {
+export function passKind(action?:Technique):Pass {
+  return action==='loft'||action==='through'||action==='loftThrough'?action:'pass'
+}
+export function planPass(s: Practice,index:number,kind:Pass,aim?:Point,local=false) {
   const p = s.players[index]!
   const priority = (other: Player) => {
     const d = unit(other.x - p.x, other.z - p.z)
@@ -242,16 +253,32 @@ function passToMate(s: Practice, index: number, switchOnPass: boolean, kind: Pas
     .sort((a,b) => priority(b) - priority(a))[0]!
   const forward = target.team ? -1 : 1
   const high = kind === 'loft' || kind === 'loftThrough'
-  const lead = kind === 'through' || kind === 'loftThrough' ? 3.8 : 0
+  const lead = kind === 'through' || kind === 'loftThrough' ? ASSIST.throughLead : 0
   const x = clamp(target.x + forward*lead + target.vx*.35,-END+1,END-1)
   const z = clamp(target.z + target.vz*.35,-SIDE+1,SIDE-1)
   const d = unit(x - p.x, z - p.z)
   const range = Math.max(1,Math.hypot(x-p.x,z-p.z)-.75)
   const flight = clamp(Math.sqrt(range)*.34,.5,1.6)
   const power = high ? range/flight + 1 : Math.sqrt(11.6*range + (lead ? 43 : 14))
-  const ok = passBall(s,index,d,power,kind,high ? 7.5*flight : 0)
-  if (ok && switchOnPass) {
-    s.selected = s.players.indexOf(target)
+  // Keep the original power and the exact unassisted path, including restarts.
+  const strength=(local?ASSIST.practice:ASSIST.match).pass
+  const lift=high ? 7.5*flight : 0
+  const assisted=aim && strength && !s.kickoffLocked && !s.setPiece
+    ? assistPass(s,index,kind,aim,strength,power,lift,lead) : undefined
+  return {direction:assisted?.direction??d,power,lift,receiver:assisted?.receiver,
+    next:assisted?assisted.receiver?.slot:s.players.indexOf(target)}
+}
+
+function passToMate(s: Practice, index: number, switchOnPass: boolean, kind: Pass,cmd?:Controls,local=false) {
+  // The new keyboard sends an explicit zero vector when no key is held.
+  // A legacy untargeted "pass" without an aim still requests auto-selection.
+  const aim=cmd?.aim??(cmd?.x||cmd?.z?cmd:undefined)
+  const plan=cmd?.passPlan??planPass(s,index,kind,aim,local)
+  const ok=passBall(s,index,plan.direction,plan.power,kind,plan.lift)
+  if (ok) {
+    if(plan.receiver) s.effect!.receiver=plan.receiver
+    if(cmd?.stamp) Object.assign(s.effect!,{stamp:cmd.stamp,lift:plan.lift})
+    if(switchOnPass && plan.next!==undefined) s.selected=plan.next
   }
   return ok
 }
@@ -282,7 +309,12 @@ function computer(s: Practice, i: number, chaser: number) {
     return
   }
   let x = p.home.x, z = p.home.z
-  if (i === chaser && i !== s.kickoffTakerId) {
+  const receive=s.effect?.receiver
+  const incoming=receive && s.effect?.team===p.team && s.ticks<=receive.until
+  if (incoming && receive.slot===i && !p.recovery) {
+    x=receive.x
+    z=receive.z
+  } else if (!incoming && i === chaser && i !== s.kickoffTakerId) {
     x = ball.x
     z = ball.z
   } else {
@@ -291,8 +323,9 @@ function computer(s: Practice, i: number, chaser: number) {
     z = clamp(ball.z*.43 + Math.sign(p.home.z || -1)*4.6, -8, 8)
   }
   const delta = unit(x - p.x, z - p.z)
-  const factor = Math.min(i === chaser ? .92 : .67, Math.hypot(x - p.x, z - p.z))
-  move(p, { x: delta.x * factor, z: delta.z * factor }, false)
+  const receiving=incoming && receive.slot===i
+  const factor = Math.min(receiving?1:i === chaser ? .92 : .67, Math.hypot(x - p.x, z - p.z))
+  move(p, { x: delta.x * factor, z: delta.z * factor }, !!receiving)
   if (!p.recovery) p.facing = unit(ball.x - p.x, ball.z - p.z)
   if (s.heldBy<0 && i!==s.kickoffTakerId && distance(p, ball) < .99 && !s.loose && !p.recovery && inReach(p,ball) && s.dribbler<0) {
     const dir = unit(sign * END - p.x, (draw(s)*2-1)*2.36 - p.z)
@@ -338,8 +371,13 @@ function carry(p: Player, ball: Football, shield: boolean) {
 /** The same fixed step runs on the practice page and on the LAN host. */
 export function stepPractice(s: Practice, input: Controls) {
   if (input.change && !s.pause && !s.setPiece && !s.bots) {
+    const cancelled=s.players[s.selected]!.barState==='charging' || input.charging
     cancelPowerBar(s.players[s.selected]!, false)
     s.selected = (s.selected + 1) % 3
+    if(cancelled) {
+      s.players[s.selected]!.barCancelled=true
+      input={...input,charging:true,shoot:false,action:undefined}
+    }
   }
   // The AI must be able to take the first touch, including after a goal or a reset.
   if (s.bots || input.x || input.z || input.shoot || input.pass || input.charging || input.action || input.press) s.started = true
@@ -490,8 +528,7 @@ export function stepSquads(s: Practice, inputs: readonly (Controls | undefined)[
       cancelPowerBar(p, false)
       if (!cmd || i !== s.kickoffTakerId || p.recovery || p.swing) continue
       if (cmd.pass && inReach(p, ball)) {
-        const kind = cmd.action
-        const passed = passToMate(s,i,local && !s.bots,kind === 'loft' || kind === 'through' || kind === 'loftThrough' ? kind : 'pass')
+        const passed = passToMate(s,i,local && !s.bots,passKind(cmd.action),cmd,local)
         if (passed) {
           s.kickoffLocked = false
           s.loose = Math.max(s.loose, Math.round(KICKOFF.lockSeconds * HZ))
@@ -510,18 +547,17 @@ export function stepSquads(s: Practice, inputs: readonly (Controls | undefined)[
       cancelPowerBar(p, false)
       continue
     }
-    if (cmd && (cmd.shoot || cmd.action==='power')) requestShot(s,i,cmd,first===i,owner)
+    if (cmd && (cmd.shoot || cmd.action==='power')) requestShot(s,i,cmd,first===i,owner,local)
     if (p.swing) continue
     if (!cmd || first !== i || p.recovery || s.loose) {
       if (p.skill==='dribbleMagnet') p.active=0
       p.windup = 0
-      cancelPowerBar(p, p.barState==='charging')
+      cancelPowerBar(p, p.barState==='charging' || p.barCancelled)
       continue
     }
     if (cmd.pass) {
-      const kind = cmd.action
       cancelPowerBar(p, false)
-      passToMate(s,i,local && !s.bots,kind === 'loft' || kind === 'through' || kind === 'loftThrough' ? kind : 'pass')
+      passToMate(s,i,local && !s.bots,passKind(cmd.action),cmd,local)
     }
     if (cmd.charging && !p.recovery && !p.barCancelled) {
       const airborne = (ball.y ?? 0) > .42 || ((ball.y ?? 0) > .12 && (ball.vy ?? 0) > 2)
@@ -561,6 +597,7 @@ export function stepSquads(s: Practice, inputs: readonly (Controls | undefined)[
   const carried=s.dribbler>=0 && (SHOT_AIM.enabled || field[s.dribbler]!.windup || running(field[s.dribbler]!,'dribbleMagnet'))
   const ignore=carried?s.dribbler:s.loose?s.lastTouch:s.kickoffTakerId>=0?s.kickoffTakerId:-1
   const scored = stepBall(ball,field,()=>saveAttempt(s),i=>{
+    if (s.effect?.receiver) delete s.effect.receiver
     blockedBy(s,i)
     touch(s,i)
   },ignore)
@@ -571,7 +608,7 @@ export function stepSquads(s: Practice, inputs: readonly (Controls | undefined)[
   s.scorer = scored
   s.charge = 0
   s.pause = HZ * 2
-  ball.vx = ball.vz = 0
+  ball.vx = ball.vz = ball.spin = 0
   for (const player of s.players) {
     cancelPowerBar(player, false)
     player.swing=undefined

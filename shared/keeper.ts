@@ -1,5 +1,5 @@
 import { blockedBy } from './shots.ts'
-import { END, HZ, MOUTH, clamp, distance, speed, type Point, type Team } from './physics.ts'
+import { END, HZ, MOUTH, clamp, distance, speed, stepBall, type Football, type Point, type Team } from './physics.ts'
 import { draw, KEEPER, POWER_BAR, type PowerZone } from './tuning.ts'
 import type { Practice, Player } from './training.ts'
 
@@ -34,6 +34,17 @@ export function hold(s:Practice, team:Team) {
   Object.assign(s.ball,{x:p.x+p.facing.x*.3,z:p.z,y:.76,vy:0,vx:0,vz:0,spin:0,powered:false})
 }
 
+// Forecast a copy with the same spin decay, ground friction and bounces.
+export function interceptZ(b:Football,x:number) {
+  const sim={...b}
+  for (let j=0;j<2*HZ && (x-sim.x)*sim.vx>0;j++) {
+    const from=sim.x,z=sim.z
+    stepBall(sim)
+    if ((x-from)*(x-sim.x)<=0) return z+(sim.z-z)*(x-from)/(sim.x-from)
+  }
+  return sim.z
+}
+
 // Project the current flight, allowing for curl, reaction delay and imperfect reading.
 export function updateKeeper(s:Practice,p:Player) {
   const k=p.keeper!, b=s.ball, cfg=KEEPER[s.difficulty]
@@ -65,7 +76,7 @@ export function updateKeeper(s:Practice,p:Player) {
       const ready=k.reaction>=cfg.delay*HZ
       x=p.x
       if (ready) {
-        z=clamp(b.z+b.vz*eta+.38*b.vx*(b.spin??0)*eta*eta+k.offset,-MOUTH,MOUTH)
+        z=clamp((b.spin?interceptZ(b,p.x):b.z+b.vz*eta)+k.offset,-MOUTH,MOUTH)
         if (eta<.32 && (Math.abs(z-p.z)>.42 || (b.y??0)>.88)) {
           k.side=Math.sign(z-p.z)||1
           k.mode='dive'

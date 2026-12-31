@@ -14,6 +14,14 @@ export function keyboard(state: Practice, lan: boolean, reset: () => void, wasd:
   if (codes.has('ShiftLeft')) codes.add('ShiftRight')
   const key=(code:string)=>map.get(normalizeKey(code))??code
   const label=(action:Action)=>caption(layout[action]!)
+  // Attack-relative kick camera: Up is forward for both teams, Right is
+  // +Z for red and -Z for blue. Movement still follows the pitch view.
+  function lockAim() {
+    const forward=Number(keys.has('up'))-Number(keys.has('down'))
+    const right=Number(keys.has('right'))-Number(keys.has('left'))
+    const scale=(state.players[state.selected]!.team?-1:1)/(Math.hypot(forward,right)||1)
+    input.aim={x:forward*scale,z:right*scale}
+  }
   function down(code: string) {
     const k = key(code)
     if (keys.has(k)) return
@@ -45,6 +53,7 @@ export function keyboard(state: Practice, lan: boolean, reset: () => void, wasd:
       // Consume the shoot release so one chord cannot fire two shots.
       keys.delete('shoot')
       input.action='power'
+      lockAim()
       return
     }
     if (k === 'pass' && input.shoot && !near()) input.shoot=false
@@ -59,15 +68,18 @@ export function keyboard(state: Practice, lan: boolean, reset: () => void, wasd:
       input.action = k === 'through' && keys.has('lob') ? 'loftThrough' : k
       input.pass = true
     } else if (k === 'tackle' || k === 'slide') input.action = k
+    if (input.pass && (k==='pass'||k==='through'||k==='loft')) lockAim()
     if ((k === 'feint' || ['left','right','up','down'].includes(k)) && keys.has('feint') &&
         ['left','right','up','down'].some(axis => keys.has(axis))) input.action = 'feint'
   }
   function up(code: string, cancel = false) {
     const k = key(code)
     if (k==='shoot' && keys.delete('press') && !cancel && pressTicks<SHOT.tapSeconds*HZ) {
+      lockAim()
       input.shoot=true
     }
     if (keys.delete(k) && k === 'shoot' && !cancel) {
+      lockAim()
       input.shoot = true
       input.action = keys.has('chip') || keys.has('lob') ? 'chip' : keys.has('curl') ? 'curl' : finish
     }
@@ -75,9 +87,15 @@ export function keyboard(state: Practice, lan: boolean, reset: () => void, wasd:
   function sample(x: number,z: number) {
     input.x = x || Number(keys.has('right')) - Number(keys.has('left'))
     input.z = z || Number(keys.has('down')) - Number(keys.has('up'))
+    if (input.aim && (x || z)) input.aim={x,z} // Analog pad already uses world axes.
     input.sprint = keys.has('fast')
     input.charging = keys.has('shoot')
     if (input.charging && !input.action && finish) input.action = finish
+    // During D+Z the arrows select spin only. Do not walk away from a
+    // stationary ball or change the range by holding Left instead of Right.
+    if (input.action==='curl' && (input.charging || input.shoot) && !x && !z) {
+      input.x=input.z=0
+    }
     input.shield = keys.has('shield')
     input.press = keys.has('press')
     if (input.press) pressTicks++
@@ -102,6 +120,7 @@ export function keyboard(state: Practice, lan: boolean, reset: () => void, wasd:
       ['F3','Hiệu năng']]
     if (!lan && !state.bots) more.push([change,'Đổi người khi thủ'],[label('juggle'),'Tâng để tập volley'])
     if (!lan) more.push([label('reset'),'Đặt lại bóng'])
+    more.push([label('up'),'Ngắm về khung đối phương'],[label('left')+' / '+label('right'),'Chọn phía cong khi nhả '+shot+' + '+label('curl')])
     const items = (rows:string[][]) => rows.map(([k,title]) => '<span><kbd>'+k+'</kbd> '+title+'</span>').join('')
     return { bar: items(list), defense: items(defense), detail: items([...list.slice(0,6),...more]) }
   }

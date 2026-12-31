@@ -3,7 +3,7 @@ import type { Quality } from './preferences.ts'
 import { poseLayer } from './poseLayer.ts'
 import { anchorAt } from '../../shared/shotPose.ts'
 import { timings } from '../../shared/shots.ts'
-import { POWER_BAR } from '../../shared/tuning.ts'
+import { ASSIST, POWER_BAR } from '../../shared/tuning.ts'
 import { CAMERA, chaseAxis, damping, traceBall } from './camera.ts'
 import { skillFX } from './skillFX.ts'
 import { netMotion } from './net.ts'
@@ -21,7 +21,7 @@ import type { RoomState } from '../../shared/protocol.ts'
 import { kickFX } from './kickFX.ts'
 import { slidePose } from './rig.ts'
 import { celShade } from './toon.ts'
-import { football } from './ball.ts'
+import { football, rotateBall } from './ball.ts'
 import { createMotion } from './motion.ts'
 import { scenery, shadow } from './arena.ts'
 
@@ -133,7 +133,6 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
   const marker = new Vector3()
   // Keep the selected name anchored when two or more players contest the ball.
   const labels=state.players.map(()=>({x:0,y:0,w:0}))
-  const axis = new Vector3()
   const outlines:SkinnedMesh[]=[]
   scene.traverse(o=>{ if (o instanceof SkinnedMesh && o.parent instanceof SkinnedMesh) outlines.push(o) })
   let quality = preset==='fast'?.67:1, elapsed = 0, frames = 0, stable = 0
@@ -237,7 +236,7 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
     squad.forEach((draw,i) => draw(state.players[i]!,dt,camera))
     ball.position.set(b.x,BALL+airborne,b.z)
     const changing=ripple(state.impact,dt,ball.position)
-    if (speed(b)) ball.rotateOnWorldAxis(axis.set(b.vz,0,-b.vx).normalize(),speed(b)*dt/BALL)
+    rotateBall(ball,b,dt)
     contact.position.set(ball.position.x,.024,b.z)
     contact.scale.set(.82+airborne*.14,1,.64+airborne*.13)
     const current = [close,positionX.toFixed(3),positionZ.toFixed(3),span.toFixed(3),camera.position.y.toFixed(3)].join('/')
@@ -306,6 +305,19 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
         ctx.fillStyle = selected ? '#10243b' : '#fff'
         ctx.fillText(name,x,y,w-10)
       }
+      ctx.restore()
+    }
+    const receiver=kick?.receiver
+    if (ASSIST.marker && receiver && kick.team===p.team && state.ticks<=receiver.until) {
+      const mate=state.players[receiver.slot]!
+      const at=project(mate.x,.02,mate.z)
+      ctx.save()
+      ctx.strokeStyle=ctx.shadowColor=receiver.blocked?'#ff6939':'#54ffda'
+      ctx.shadowBlur=6
+      ctx.lineWidth=3
+      ctx.beginPath()
+      ctx.ellipse(at.x,at.y,r*1.22,r*sine*1.22,0,0,2*Math.PI)
+      ctx.stroke()
       ctx.restore()
     }
     const foot = project(p.x,0,p.z)

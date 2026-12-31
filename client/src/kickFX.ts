@@ -1,3 +1,4 @@
+import { CURL } from '../../shared/tuning.ts'
 import { BALL, HZ, clamp, speed } from '../../shared/physics.ts'
 import { POWER_BAR } from '../../shared/tuning.ts'
 import type { Practice } from '../../shared/training.ts'
@@ -141,7 +142,7 @@ export function kickFX(ctx: CanvasRenderingContext2D) {
       burst(origin,angle,scale*(power?.44:.52)*strength,elapsed/.38,color,heat)
       ctx.restore()
     }
-    if (length < r*1.05) return
+    if ((e.kind==='curl' && !CURL.trail) || length < r*1.05) return
     ctx.save()
     ctx.translate(ball.x,ball.y)
     ctx.rotate(angle)

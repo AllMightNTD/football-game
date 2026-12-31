@@ -184,17 +184,17 @@ Bộ phím mặc định dùng các thao tác quen thuộc của [FC Online](htt
 
 | Mặc định | WASD | Thao tác |
 | --- | --- | --- |
-| ← ↑ ↓ → | W A S D | Chọn hướng chạy hoặc hướng sút. Giữ hai phím để chạy chéo. |
+| ← ↑ ↓ → | W A S D | Chạy theo màn hình. Khi ngắm chuyền hoặc sút, ↑ hướng tới khung đối phương. Hai phím tạo hướng chéo. |
 | E | Shift | Tăng tốc. |
 | R | Y | Kích hoạt kỹ năng đã chọn trước trận. |
 | D + F | Space + P | PowerShot khi kiểm soát bóng. Lấy đà 0,45 giây, hồi 12 giây. |
-| D | Space | Giữ để lấy lực tối đa trong 1,3 giây rồi thả để sút. Khi ở xa bóng, giữ để áp sát. |
-| D nhanh | Space nhanh | Chạm nhanh dưới 0,14 giây. Khi bóng trên không, nhấn nhả để volley. |
+| D | Space | Nhả trong vùng vàng để sút chính xác. Khi ở xa bóng, giữ để áp sát. |
+| D nhanh | Space nhanh | Chạm nhanh dưới 0,15 giây. Khi bóng trên không, nhấn nhả để volley. |
 | L | L | Tâng bóng để tập volley trong Tập tự do. |
-| D + Z | Space + Z | Cứa lòng. Giữ ↑ hoặc ↓ khi thả D để chọn chiều xoáy. |
+| D + Z | Space + Z | Cứa lòng. Giữ ← hoặc → lúc nhả D để chọn phía cong. Mặc định cong phải. |
 | D + X hoặc Q + D | Q + Space | Lốp bóng. |
 | Giữ D rồi nhấn S | Giữ Space rồi nhấn X | Giả sút và đẩy bóng theo hướng di chuyển. |
-| S | X | Chuyền sệt. Khi tập tự do, tự chuyển sang người nhận. |
+| S | X | Chuyền sệt. Tập tự do chuyển sang người nhận nếu có đích hợp lệ. |
 | W | F | Chọc khe đón đường chạy. |
 | Q + W | Q + F | Chọc khe bổng. |
 | A | R | Chuyền bổng. |
@@ -205,6 +205,8 @@ Bộ phím mặc định dùng các thao tác quen thuộc của [FC Online](htt
 | S khi xa bóng | C | Đổi người khi tập tự do. |
 | B | B | Đặt lại bóng và hai đội, giữ tỉ số trên sân tập. |
 | Esc | Esc | Xem các phím. Trên sân tập có thể tạm dừng và chọn **Tập lại** để xóa tỉ số. |
+
+Xem [hướng ngắm, độ xoáy, hỗ trợ chuyền và đồng bộ LAN](./docs/curl-assist.md) để chỉnh tham số và chạy lại các bài kiểm thử.
 
 ![Cú sút trên sân tập](./assets/previews/cu-sut.png)
 

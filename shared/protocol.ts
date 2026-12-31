@@ -14,6 +14,7 @@ const axis = z.number().min(-1).max(1)
 const input = z.strictObject({
   type: z.literal('input'), match: z.uuid(), seq: counter, tick: counter,
   dx: axis, dz: axis, sprint: z.boolean(), charging: z.boolean(), shoot: z.boolean(), pass: z.boolean(),
+  aim:z.strictObject({x:axis,z:axis}).optional(),
   action: z.enum(techniques).optional(), shield: z.boolean().optional(), press: z.boolean().optional(),
 })
 export type InputFrame = z.infer<typeof input>

@@ -1,3 +1,18 @@
+// SI units. Spin is signed from the shooter's perspective (+1 bends right).
+export const CURL = {
+  spinPerPower:.6, maxSpin:18, magnus:.05, decay:.8,
+  maxMidpointRatio:.08, defaultSide:1, groundDecay:1.7,
+  bounceRetention:.82, impactRetention:.28, trail:true,
+}
+export const ASSIST = {
+  practice:{pass:.70,shot:.40,curl:.15}, match:{pass:.50,shot:.25,curl:.10},
+  // Degrees, metres, fractions of pitch length.
+  facingCone:45, keyCone:40, laneRadius:.85, blockedPenalty:60, distancePenalty:.15,
+  radius:{pass:.45,through:.7,loft:.85,loftThrough:1}, lead:true, marker:true,
+  throughLead:3.8, maxFlight:2.6, receiveGrace:.24,
+  shotRange:14, goalAngle:60, cancelAngle:35, margin:.15, powerFactor:.5,
+  keeperOffset:.35, oppositeChance:{easy:.85,normal:.65,hard:.45},
+}
 export const POWER = { multiplier:1.3, degrees:4, windup:.45, cooldown:12, stamina:0 }
 export const SHOT_AIM = { enabled:true, maxCarryPull:9.5 }
 export const KICKOFF = {
