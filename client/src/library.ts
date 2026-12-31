@@ -1,3 +1,4 @@
+import { networkLabel } from './socket.ts'
 import { HZ } from '../../shared/physics.ts'
 import { winner } from '../../shared/rules.ts'
 import { icon } from './icons.ts'
@@ -35,7 +36,7 @@ function matchRow(info:MatchInfo,playable:boolean) {
     node.title=(i?'Xanh':'Đỏ')+' · '+node.textContent
   }
   row.querySelector('strong')!.textContent=info.score.join(' – ')
-  const notes=[info.room?'LAN '+info.room:'Sân tập',timeText(Math.floor(info.elapsed/HZ))]
+  const notes=[info.room?networkLabel+' '+info.room:'Sân tập',timeText(Math.floor(info.elapsed/HZ))]
   if (info.firstHalf) notes.push('H1 '+info.firstHalf.join('–'))
   if (info.excerpt) notes.push('6 phút cuối')
   if (info.gaps) notes.push('Mất tín hiệu '+info.gaps+' lần')
@@ -58,7 +59,7 @@ export function openLibrary() {
     <div class="archive-title"><div><small>SÂN PHỦI HÀ NỘI</small><h2>Lịch sử thi đấu</h2></div>
       <button class="square" aria-label="Đóng lịch sử">${icon('close')}</button></div>
     <div class="archive-tabs" role="group" aria-label="Lọc trận đấu">
-      <button aria-pressed="true">Tất cả</button><button aria-pressed="false">LAN</button>
+      <button aria-pressed="true">Tất cả</button><button aria-pressed="false">${networkLabel}</button>
       <button aria-pressed="false">Tập luyện</button><small></small>
     </div>
     <div class="archive-rows">Đang đọc lịch sử…</div>
@@ -125,7 +126,7 @@ export function openLibrary() {
       rows.scrollTop=0
       if (!found.length) {
         rows.innerHTML=`<div class="archive-empty">${icon('history')}<b>Chưa có trận đấu</b>
-        <span>Trận LAN tự lưu khi kết thúc. Trong sân tập, nhấn Esc rồi chọn Lưu replay.</span></div>`
+        <span>Trận ${networkLabel} tự lưu khi kết thúc. Trong sân tập, nhấn Esc rồi chọn Lưu replay.</span></div>`
       }
       for (const item of found) {
         const row=matchRow(item,files.has(item.id))

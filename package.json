@@ -3,8 +3,14 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "workspaces": ["client", "server", "shared"],
-  "engines": { "node": "^22.18.0 || ^24.0.0 || >=26.0.0" },
+  "workspaces": [
+    "client",
+    "server",
+    "shared"
+  ],
+  "engines": {
+    "node": "^22.18.0 || ^24.0.0 || >=26.0.0"
+  },
   "scripts": {
     "dev": "node server/main.ts --dev",
     "check:blender": "node scripts/check-blender.ts",
@@ -14,6 +20,11 @@
     "build:assets": "npm run build:characters && npm run build:props",
     "typecheck": "tsc --noEmit",
     "build": "npm run typecheck && vite build --config client/vite.config.ts && tsc -p tsconfig.build.json",
+    "cf:build": "npm run typecheck && tsc -p cloudflare/tsconfig.json && vite build --config client/vite.config.ts --mode cloudflare && node scripts/cloudflare-assets.ts",
+    "cf:dev": "npm run cf:build && wrangler dev --ip 127.0.0.1 --port 8787",
+    "cf:deploy": "npm run cf:build && wrangler deploy",
+    "cf:check": "npm run cf:build && wrangler deploy --dry-run",
+    "cf:test": "node scripts/test-cloudflare.ts",
     "start": "node dist/server/main.js",
     "test": "vitest run --exclude '**/*.integration.test.ts'",
     "test:blender": "vitest run tests/blender.integration.test.ts",
@@ -24,10 +35,12 @@
     "test:ui": "playwright test"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "4.20260702.1",
     "@playwright/test": "1.66.1",
     "@types/node": "26.6.12",
     "typescript": "5.9.3",
     "vite": "8.4.6",
-    "vitest": "5.1.2"
+    "vitest": "5.1.2",
+    "wrangler": "4.177.0"
   }
 }

@@ -1,5 +1,7 @@
 # Sân phủi Hà Nội · 3v3
 
+[Chơi trực tuyến trên Cloudflare](https://san-phui-ha-noi-3v3.dungtiennguyen140602.workers.dev/) · [Cấu hình, kiểm thử và triển khai](./docs/cloudflare.md)
+
 Bản web **3v3 futsal** chạy trực tiếp trong trình duyệt máy tính có WebGL 2. Mở [sảnh chính](http://localhost:3000) để tạo phòng LAN hoặc [sân tập](http://localhost:3000/training) để tập trên máy này.
 
 [Bước 11 · Lịch sử, replay và cache 3D](./docs/replays.md) · [Bước 10 · LAN và đồ họa PC](./docs/lan-pc.md) · [Hệ thống sút, camera, bảng thông số và checklist](./docs/shots.md) · [Hướng dẫn bản futsal](./docs/futsal.md) · [Ảnh sân PC](./assets/previews/shots-camera.png) · [Kết quả](./assets/previews/futsal-result.png)

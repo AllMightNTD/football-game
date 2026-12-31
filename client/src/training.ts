@@ -1,3 +1,4 @@
+import { networkLabel } from './socket.ts'
 import { Recorder } from './recording.ts'
 import { saveMatch } from './archive.ts'
 import { openLibrary } from './library.ts'
@@ -29,10 +30,10 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
       ${lan ? `<div class="match-back net-code">${icon('lan')} Phòng ${lan.room.code}<b id="net-ping"></b></div>`
         : `<a class="match-back" href="/" aria-label="Sảnh chính">${icon('back')} <span>Sảnh chính</span></a>`}
       <div id="wait" role="status">Đang vào sân…</div>
-      <section id="game" aria-label="${lan ? 'Trận LAN' : 'Sân tập 3v3'}" hidden>
+      <section id="game" aria-label="${lan ? 'Trận '+networkLabel : 'Sân tập 3v3'}" hidden>
         <div class="scoreboard">
           <b class="red">Đỏ</b><strong id="reds">0</strong>
-          <div><small>${lan ? 'LAN · 3v3' : 'Sân tập 3v3'}</small><time>00:00</time></div>
+          <div><small>${lan ? networkLabel+' · 3v3' : 'Sân tập 3v3'}</small><time>00:00</time></div>
           <strong id="blues">0</strong><b class="blue">Xanh</b>
         </div>
         <div id="match-line"><span></span><b></b><span></span></div>
@@ -83,7 +84,7 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
         <small id="storage-alert" hidden>Trình duyệt chặn lưu. Thiết lập chỉ có hiệu lực trong lần chơi này.</small>
         <small class="camera-tip">Cuộn chuột để chỉnh khoảng cách. Dùng nút kính lúp để xem toàn sân.</small>
         ${lan ? `
-        <p>Trận LAN vẫn tiếp tục khi mở menu. Mỗi người điều khiển một cầu thủ. Giữ phím sút để lấy lực rồi thả.</p>
+        <p>Trận ${networkLabel} vẫn tiếp tục khi mở menu. Mỗi người điều khiển một cầu thủ. Giữ phím sút để lấy lực rồi thả.</p>
         <div id="match-roster"></div>
         <div class="row"><button id="quit" class="secondary">Rời trận</button>
           <button id="resume" class="primary">${icon('play')} Tiếp tục</button></div>

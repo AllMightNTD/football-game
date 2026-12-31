@@ -23,6 +23,9 @@ interface Room {
 }
 
 export class Rooms {
+  // LAN owns many codes. A Cloudflare Durable Object only owns its assigned code.
+  private readonly fixedCode?: string
+  constructor(fixedCode?:string) { this.fixedCode=fixedCode }
   private rooms = new Map<string, Room>()
   private sessions = new Map<string, Seat>()
   private peers = new Map<Peer, Seat>()
@@ -89,7 +92,7 @@ export class Rooms {
           this.clearSwap(room)
           this.broadcast(room)
         },15_000)
-        room.swapTimeout.unref()
+        room.swapTimeout.unref?.()
       }
     } else {
       const swap = room.swap
@@ -128,7 +131,7 @@ export class Rooms {
     this.clearSwap(seat.room,seat.player)
     seat.room.match?.disconnect(seat.player.slot)
     seat.expiry = setTimeout(() => this.remove(seat), RECONNECT_MS)
-    seat.expiry.unref()
+    seat.expiry.unref?.()
     this.broadcast(seat.room)
   }
 
@@ -146,6 +149,12 @@ export class Rooms {
   }
 
   private createRoom(): Room | undefined {
+    if (this.fixedCode) {
+      if (this.rooms.size) return
+      const room:Room={code:this.fixedCode,seats:[]}
+      this.rooms.set(room.code,room)
+      return room
+    }
     if (this.rooms.size === 10000) return
     let index = randomInt(10000)
     while (this.rooms.has(String(index).padStart(4, '0'))) index = (index + 1) % 10000
