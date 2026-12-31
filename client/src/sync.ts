@@ -60,7 +60,7 @@ export class LanSession {
       type: 'input', seq: this.seq+1, tick: ++this.tick, match: this.match,
       dx: input.x, dz: input.z, sprint: input.sprint, charging: input.charging,
       shoot: input.shoot, pass: input.pass, aim:input.aim,
-      action: input.action, shield: input.shield, press: input.press,
+      action: input.action, shield: input.shield, press: input.press, callPress: input.callPress,
     }
     if (!this.send(frame)) return
     this.seq = frame.seq

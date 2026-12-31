@@ -1,21 +1,24 @@
 import { advanceSwing, afterContact, requestShot } from './finish.ts'
 import { assistPass, passReach, type Receiver } from './assist.ts'
-import { barKindFor, begin, blockedBy, cancelPowerBar, interrupt, zoneFor, type Swing, type Style } from './shots.ts'
+import { barKindFor, begin, blockedBy, cancelPowerBar, interrupt, isPassBarKind, zoneFor, type Swing, type Style } from './shots.ts'
 import { activate, running, type Skill } from './skills.ts'
 import { award, boundary, foul, other, restartCommand, touch, type SetPiece } from './futsal.ts'
 import { distribute, keeper, saveAttempt, updateKeeper, type Keeper } from './keeper.ts'
-import { ASSIST, KICKOFF, POWER_BAR, SHOT_AIM, draw, type Difficulty, type PowerBarState, type PowerZone, type ShotBarKind } from './tuning.ts'
+import { ASSIST, DRIBBLE, KICKOFF, POWER_BAR, SHOT_AIM, draw, type Difficulty, type PowerBarState, type PowerZone, type ShotBarKind, type TimedGrade } from './tuning.ts'
 import type { ClipName, Role } from './character.ts'
 import {
-  BALL, DT, END, HZ, PLAYER, SIDE, clamp, distance, origin, speed, stepBall,
+  BALL, DT, END, HZ, PLAYER, SIDE, clamp, distance, origin, pitch, speed, stepBall,
   type Body, type Football, type Point, type Team,
 } from './physics.ts'
 
-export const techniques = ['through','loft','loftThrough','curl','chip','slide','tackle','feint','power','skill'] as const
+export const techniques = [
+  'pass','through','loft','loftThrough','oneTwo','drivenPass','threadedThrough','drivenCross','earlyCross','lowCross',
+  'curl','chip','trivela','driven','knockOn','slide','tackle','feint','power','skill',
+] as const
 type Technique = typeof techniques[number]
-export type Pass = 'pass' | 'through' | 'loft' | 'loftThrough'
+export type Pass = 'pass' | 'drivenPass' | 'oneTwo' | 'through' | 'loftThrough' | 'threadedThrough' | 'loft' | 'drivenCross' | 'earlyCross' | 'lowCross'
 export type KickInput={seq:number;tick:number;received:number;seed:number;aim:Point}
-type Kick = 'power' | 'shot' | Pass | 'curl' | 'chip'
+type Kick = 'power' | 'shot' | Pass | 'curl' | 'chip' | 'trivela' | 'driven'
 export interface Controls extends Point {
   aim?: Point // World vector frozen at the kick event, independent of movement.
   // Internal server decisions. These fields are never accepted over the wire.
@@ -25,6 +28,7 @@ export interface Controls extends Point {
   action?: Technique
   shield?: boolean
   press?: boolean
+  callPress?: boolean
   sprint: boolean
   charging: boolean
   shoot: boolean
@@ -57,9 +61,12 @@ export interface Player extends Body {
   barValue: number
   barKind?: ShotBarKind
   barZone?: PowerZone
+  timedGrade?: TimedGrade
   barFeedback: number
   barReleasedValue: number
   barCancelled: boolean
+  dribbleTimer: number
+  overlapRun: number
 }
 
 export interface Practice {
@@ -91,12 +98,13 @@ export interface Practice {
   kickoffTakerId: number
   kickoffTeam: Team
   kickoffTimer: number
+  pressMate?: number
 }
 
 const formation = [
-  { x: -5, z: 5.2 }, { x: -9, z: -4.6 }, { x: -KICKOFF.takerOffset, z: 0 },
-  { x: 7, z: -5.2 }, { x: 10, z: 4.6 }, { x: 5, z: -2.8 },
-  { x: -19.15, z: 0 }, { x: 19.15, z: 0 },
+  { x: -7, z: 7.5 }, { x: -13, z: -6.8 }, { x: -KICKOFF.takerOffset, z: 0 },
+  { x: 9.5, z: -7.5 }, { x: 14, z: 6.8 }, { x: 7, z: -4.2 },
+  { x: -(END - .85), z: 0 }, { x: END - .85, z: 0 },
 ]
 
 export function practice(role: Role, bots = false): Practice {
@@ -107,6 +115,7 @@ export function practice(role: Role, bots = false): Practice {
     skill:"speedBurst", active:0, rest:0, windup:0, reload:0, ...origin(), ...home, home, keeper:i>=6 ? keeper() : undefined, team: i < 3 || i===6 ? 0 : 1, role: lineup[i]!,
     facing: { x: i < 3 || i===6 ? 1 : -1, z: 0 }, animation: 'idle', recovery: 0, charge: 0, burst: 0, cooldown: 0,
     stamina: 1, barState: 'idle', barValue: 0, barFeedback: 0, barReleasedValue: 0, barCancelled: false,
+    dribbleTimer: 0, overlapRun: 0,
   }))
   return {
     fouls:[0,0], restricted:-1, heldBy:-1, seed: 97, difficulty:'normal', players, ball: origin(), selected: 2, score: [0, 0], pause: 0,
@@ -140,11 +149,22 @@ function unit(x: number, z: number): Point {
 }
 
 export function inReach(p: Player, ball: Football) {
-  return (ball.y ?? 0) <= .86 && distance(p,ball) <= 1.34
+  return (ball.y ?? 0) <= .86 && distance(p,ball) <= 1.45
 }
 
-function move(player: Player, input: Point, sprint: boolean) {
+function turnToward(current: Point, desired: Point, maxDegPerSec: number): Point {
+  const from = Math.atan2(current.z, current.x)
+  const to = Math.atan2(desired.z, desired.x)
+  const diff = Math.atan2(Math.sin(to - from), Math.cos(to - from))
+  const step = maxDegPerSec * Math.PI / 180 * DT
+  const next = from + clamp(diff, -step, step)
+  return { x: Math.cos(next), z: Math.sin(next) }
+}
+
+function move(player: Player, input: Point, sprint: boolean, shield = false, faceOverride?: Point) {
   if (player.cooldown) player.cooldown--
+  if (player.dribbleTimer > 0) player.dribbleTimer--
+  if (player.overlapRun > 0) player.overlapRun--
   if (player.burst) {
     player.burst--
     player.x += player.vx * DT
@@ -154,10 +174,21 @@ function move(player: Player, input: Point, sprint: boolean) {
   }
   const length = Math.min(1, Math.hypot(input.x, input.z))
   const dir = unit(input.x, input.z)
-  const target = (running(player,'speedBurst') ? 11.7 : sprint ? 8.6 : 5.6) * length
-  if (length > .05 && player.recovery < 12) player.facing = dir
-  const dx = target * dir.x - player.vx, dz = target * dir.z - player.vz
-  const acceleration = Math.min(1, (length ? 42 : 56) * DT / (Math.hypot(dx, dz) || 1))
+  const profile = DRIBBLE.enabled
+    ? (shield && sprint ? DRIBBLE.agile : shield ? DRIBBLE.close : sprint ? DRIBBLE.sprint : DRIBBLE.normal)
+    : { speed: sprint ? 8.6 : 5.6, turnDeg: 1800 }
+  const target = (running(player,'speedBurst') ? 10.6 : profile.speed) * length
+  if (faceOverride) {
+    player.facing = turnToward(player.facing, faceOverride, 640)
+  } else if (length > .05 && player.recovery < 12) {
+    player.facing = DRIBBLE.enabled && sprint && !shield && speed(player) > 3.5
+      ? turnToward(player.facing, dir, profile.turnDeg)
+      : turnToward(player.facing, dir, profile.turnDeg)
+  }
+  // When sprinting without C, steer along facing to give authentic FCO wide turning arcs.
+  const moveDir = DRIBBLE.enabled && sprint && !shield && speed(player) > 3.5 ? player.facing : dir
+  const dx = target * moveDir.x - player.vx, dz = target * moveDir.z - player.vz
+  const acceleration = Math.min(1, (length ? 38 : 52) * DT / (Math.hypot(dx, dz) || 1))
   player.vx += dx * acceleration
   player.vz += dz * acceleration
   player.x += player.vx * DT
@@ -167,7 +198,7 @@ function move(player: Player, input: Point, sprint: boolean) {
     else player.stamina = Math.min(1, player.stamina + POWER_BAR.staminaRecoverPerSec * DT)
   }
   if (player.recovery > 0) player.recovery--
-  else player.animation = speed(player) < .2 ? 'idle' : speed(player) > 6 ? 'sprint' : 'run'
+  else player.animation = speed(player) < .2 ? 'idle' : speed(player) > 6.1 ? 'sprint' : 'run'
 }
 
 function constrain(a: Player) {
@@ -185,9 +216,11 @@ export function predictRunner(player: Player, input: Controls) {
 }
 
 function drive(p: Player, cmd: Controls, ball?: Football) {
-  if (p.swing) { p.vx=p.vz=0; return }
+  if (p.swing) return
   const { action } = cmd
-  const pressing = ball && cmd.press && !inReach(p,ball)
+  const hasBall = !!ball && inReach(p, ball)
+  const pressing = ball && cmd.press && !hasBall
+  const jockey = ball && cmd.shield && !hasBall && !pressing
   const dir = pressing ? unit(ball.x-p.x,ball.z-p.z) : cmd
   if (!p.cooldown && !p.recovery && (action === 'feint' || action === 'slide' || action === 'tackle')) {
     const feint = action === 'feint', slide = action === 'slide'
@@ -201,8 +234,9 @@ function drive(p: Player, cmd: Controls, ball?: Football) {
     p.animation = slide ? 'dive' : feint ? 'sprint' : 'pass'
     p.recovery = slide ? 34 : feint ? 0 : 16
   }
-  const scale = p.recovery && p.animation === 'dive' && !p.burst ? 0 : cmd.shield ? .5 : 1
-  move(p,{ x: dir.x * scale, z: dir.z * scale },!cmd.shield && (cmd.sprint || !!pressing))
+  const scale = p.recovery && p.animation === 'dive' && !p.burst ? 0 : jockey ? DRIBBLE.jockeyFactor : 1
+  const faceOverride = jockey && ball ? unit(ball.x - p.x, ball.z - p.z) : undefined
+  move(p, { x: dir.x * scale, z: dir.z * scale }, !jockey && (cmd.sprint || !!pressing), !!cmd.shield && !jockey, faceOverride)
 }
 
 function separate(players: Player[]) {
@@ -222,7 +256,7 @@ function separate(players: Player[]) {
   }
 }
 
-function passBall(s:Practice,i:number,direction:Point,power:number,kind:Pass,lift:number) {
+function passBall(s:Practice,i:number,direction:Point,power:number,kind:Pass,lift:number,spin=0) {
   const p=s.players[i]!
   if (p.recovery || p.swing || !inReach(p,s.ball)) return false
   p.facing=direction
@@ -234,16 +268,18 @@ function passBall(s:Practice,i:number,direction:Point,power:number,kind:Pass,lif
   Object.assign(s.ball,{
     x:clamp(p.x+direction.x*passReach,-END,END),
     z:clamp(p.z+direction.z*passReach,-SIDE+BALL,SIDE-BALL),
-    vx:direction.x*power,vz:direction.z*power,spin:0,y:0,vy:lift,powered:false,
+    vx:direction.x*power,vz:direction.z*power,spin,y:0,vy:lift,powered:false,
   })
+  if (spin) s.ball.curveRange=Math.max(8,Math.abs((p.team?-END:END)-s.ball.x))
+  else delete s.ball.curveRange
   s.effect={tick:s.ticks,kind,power,team:p.team,direction,x:s.ball.x,z:s.ball.z}
   return true
 }
 
 export function passKind(action?:Technique):Pass {
-  return action==='loft'||action==='through'||action==='loftThrough'?action:'pass'
+  return isPassBarKind(action) ? action : 'pass'
 }
-export function planPass(s: Practice,index:number,kind:Pass,aim?:Point,local=false) {
+export function planPass(s: Practice,index:number,kind:Pass,aim?:Point,local=false,gauge?:number) {
   const p = s.players[index]!
   const priority = (other: Player) => {
     const d = unit(other.x - p.x, other.z - p.z)
@@ -252,39 +288,74 @@ export function planPass(s: Practice,index:number,kind:Pass,aim?:Point,local=fal
   const target = s.players.filter(o => !o.keeper && o.team === p.team && o !== p)
     .sort((a,b) => priority(b) - priority(a))[0]!
   const forward = target.team ? -1 : 1
-  const high = kind === 'loft' || kind === 'loftThrough'
-  const lead = kind === 'through' || kind === 'loftThrough' ? ASSIST.throughLead : 0
+  const g = gauge !== undefined ? clamp(gauge, .15, 1) : undefined
+  const isThrough = kind === 'through' || kind === 'loftThrough' || kind === 'threadedThrough'
+  const isCross = kind === 'loft' || kind === 'drivenCross' || kind === 'earlyCross' || kind === 'lowCross'
+  const high = kind === 'loft' || kind === 'loftThrough' || kind === 'earlyCross' || kind === 'drivenCross'
+  const lead = isThrough ? (g !== undefined ? 2.0 + 9.5 * g : ASSIST.throughLead) : 0
   const x = clamp(target.x + forward*lead + target.vx*.35,-END+1,END-1)
   const z = clamp(target.z + target.vz*.35,-SIDE+1,SIDE-1)
   const d = unit(x - p.x, z - p.z)
   const range = Math.max(1,Math.hypot(x-p.x,z-p.z)-.75)
   const flight = clamp(Math.sqrt(range)*.34,.5,1.6)
-  const power = high ? range/flight + 1 : Math.sqrt(11.6*range + (lead ? 43 : 14))
+  const basePower = high ? range/flight + 1 : Math.sqrt(11.6*range + (lead ? 43 : 14))
+  let power = kind === 'drivenPass' ? Math.min(29, basePower * 1.32) : basePower
+  let lift = kind === 'lowCross' ? 1.1 : high ? 7.5*flight : 0
+  if (g !== undefined) {
+    const maxP = POWER_BAR.profiles[kind].maxPower
+    if (isCross) {
+      power = kind === 'lowCross' ? 21 + 5 * g : kind === 'drivenCross' ? 16 + 14 * g : 12 + (maxP - 12) * g
+      lift = kind === 'lowCross' ? 1.1 : kind === 'drivenCross' ? 2.2 + 2.6 * g : kind === 'earlyCross' ? 4.5 + 4.8 * g : 4.2 + 6.4 * g
+    } else if (isThrough) {
+      const scaled = maxP * (.42 + .58 * g)
+      power = clamp(basePower * .45 + scaled * .55, 11, maxP) * (kind === 'threadedThrough' ? 1.12 : 1)
+      if (kind === 'loftThrough') lift = 4.6 + 5.2 * g
+    } else {
+      const desiredRange = pitch.length * ASSIST.radius[kind] * clamp(.16 + g * .84, .16, 1)
+      const rangePower = Math.sqrt(11.6 * desiredRange + 14) * (kind === 'drivenPass' ? 1.24 : 1.04)
+      const factor = kind === 'drivenPass' ? 1.16 + .34 * g : .86 + .34 * g
+      power = Math.min(maxP, Math.max(basePower * factor, rangePower))
+    }
+  }
   // Keep the original power and the exact unassisted path, including restarts.
   const strength=ASSIST.enabled?(local?ASSIST.practice:ASSIST.match).pass:0
-  const lift=high ? 7.5*flight : 0
   const assisted=aim && strength && !s.kickoffLocked && !s.setPiece
-    ? assistPass(s,index,kind,aim,strength,power,lift,lead) : undefined
-  return {direction:assisted?.direction??d,power,lift,receiver:assisted?.receiver,
+    ? assistPass(s,index,kind,aim,strength,power,lift,lead,g) : undefined
+  // Free unassisted pass (no mate in cone) still scales cleanly with the power bar.
+  if (g !== undefined && aim && (aim.x || aim.z) && !assisted?.receiver && !isCross && !isThrough) {
+    power = kind === 'drivenPass' ? 13 + 16 * g : 9 + 15.5 * g
+  }
+  const direction = assisted?.direction ?? d
+  const spin = kind === 'earlyCross'
+    ? (p.z >= 0 ? -1 : 1) * (direction.x < 0 ? -1 : 1) * (9 + 6 * (g ?? .6))
+    : kind === 'threadedThrough'
+      ? (p.z >= 0 ? -1 : 1) * (direction.x < 0 ? -1 : 1) * (6 + 4 * (g ?? .55))
+      : 0
+  return {direction,power,lift,spin,receiver:assisted?.receiver,
     next:assisted?assisted.receiver?.slot:s.players.indexOf(target)}
 }
 
-export function passPreview(s: Practice, index: number, aim: Point, local: boolean) {
+export function passPreview(s: Practice, index: number, aim: Point, local: boolean, kind: Pass = 'pass', gauge?: number) {
   const p = s.players[index]
   if (!ASSIST.enabled || !ASSIST.marker || !p || p.keeper || p.recovery || p.swing || p.windup ||
-      p.barState === 'charging' || s.charge > 0 || s.pause || s.kickoffLocked || s.setPiece ||
-      s.heldBy >= 0 || !inReach(p, s.ball)) return undefined
+      s.pause || s.kickoffLocked || s.setPiece || s.heldBy >= 0 || !inReach(p, s.ball)) return undefined
+  // Hide preview while charging a shot, but keep it live (with depth selection!) while charging a pass.
+  const chargingShot = (p.barState === 'charging' && !isPassBarKind(p.barKind)) || (!POWER_BAR.enabled && s.charge > 0)
+  if (chargingShot) return undefined
   if (s.dribbler >= 0 && s.players[s.dribbler]!.team !== p.team) return undefined
-  return planPass(s, index, 'pass', aim, local).receiver
+  const activeKind = p.barState === 'charging' && isPassBarKind(p.barKind) ? p.barKind : kind
+  const activeGauge = gauge ?? (p.barState === 'charging' && isPassBarKind(p.barKind) ? p.barValue : undefined)
+  return planPass(s, index, activeKind, aim, local, activeGauge).receiver
 }
 
-function passToMate(s: Practice, index: number, switchOnPass: boolean, kind: Pass,cmd?:Controls,local=false) {
+function passToMate(s: Practice, index: number, switchOnPass: boolean, kind: Pass,cmd?:Controls,local=false,gauge?:number) {
   // The new keyboard sends an explicit zero vector when no key is held.
   // A legacy untargeted "pass" without an aim still requests auto-selection.
   const aim=cmd?.aim??(cmd?.x||cmd?.z?cmd:undefined)
-  const plan=cmd?.passPlan??planPass(s,index,kind,aim,local)
-  const ok=passBall(s,index,plan.direction,plan.power,kind,plan.lift)
+  const plan=cmd?.passPlan??planPass(s,index,kind,aim,local,gauge)
+  const ok=passBall(s,index,plan.direction,plan.power,kind,plan.lift,plan.spin??0)
   if (ok) {
+    if (kind === 'oneTwo') s.players[index]!.overlapRun = Math.round(2.25 * HZ)
     if(plan.receiver) s.effect!.receiver=plan.receiver
     if(cmd?.stamp) Object.assign(s.effect!,{stamp:cmd.stamp,lift:plan.lift})
     if(switchOnPass && plan.next!==undefined) s.selected=plan.next
@@ -320,31 +391,36 @@ function computer(s: Practice, i: number, chaser: number) {
   let x = p.home.x, z = p.home.z
   const receive=s.effect?.receiver
   const incoming=receive && s.effect?.team===p.team && s.ticks<=receive.until
+  const pressing = s.pressMate === i
+  const overlapping = p.overlapRun > 0
   if (incoming && receive.slot===i && !p.recovery) {
     x=receive.x
     z=receive.z
-  } else if (!incoming && i === chaser && i !== s.kickoffTakerId) {
+  } else if (overlapping && !p.recovery) {
+    x = clamp(p.x + sign * 12, -END + 3, END - 3)
+    z = clamp(p.home.z * .85, -SIDE + 2.5, SIDE - 2.5)
+  } else if ((pressing || (!incoming && i === chaser)) && i !== s.kickoffTakerId) {
     x = ball.x
     z = ball.z
   } else {
-    const shift=[1,-6,6][i%3]!
-    x = clamp(ball.x + shift*sign, -16, 16)
-    z = clamp(ball.z*.43 + Math.sign(p.home.z || -1)*4.6, -8, 8)
+    const shift=[1,-8,8][i%3]!
+    x = clamp(ball.x + shift*sign, -END + 4, END - 4)
+    z = clamp(ball.z*.45 + Math.sign(p.home.z || -1)*6.5, -SIDE + 2.5, SIDE - 2.5)
   }
   const delta = unit(x - p.x, z - p.z)
   const receiving=incoming && receive.slot===i
-  const factor = Math.min(receiving?1:i === chaser ? .92 : .67, Math.hypot(x - p.x, z - p.z))
-  move(p, { x: delta.x * factor, z: delta.z * factor }, !!receiving)
-  if (!p.recovery) p.facing = unit(ball.x - p.x, ball.z - p.z)
-  if (s.heldBy<0 && i!==s.kickoffTakerId && distance(p, ball) < .99 && !s.loose && !p.recovery && inReach(p,ball) && s.dribbler<0) {
-    const dir = unit(sign * END - p.x, (draw(s)*2-1)*2.36 - p.z)
+  const factor = Math.min(receiving || overlapping || pressing ? 1 : i === chaser ? .92 : .67, Math.hypot(x - p.x, z - p.z))
+  move(p, { x: delta.x * factor, z: delta.z * factor }, !!(receiving || overlapping || pressing))
+  if (!p.recovery) p.facing = overlapping ? delta : unit(ball.x - p.x, ball.z - p.z)
+  if (s.heldBy<0 && i!==s.kickoffTakerId && distance(p, ball) < 1.05 && !s.loose && !p.recovery && inReach(p,ball) && s.dribbler<0) {
+    const dir = unit(sign * END - p.x, (draw(s)*2-1)*2.8 - p.z)
     begin(p,ball,(ball.y??0)>.42?'volley':'instep',dir)
-    p.swing!.cpu=Math.abs(p.x-sign*END)<18?18:11
+    p.swing!.cpu=Math.abs(p.x-sign*END)<22?20:13
     p.swing!.controlled=speed(ball)<10 && p.swing!.kind!=='volley'
   }
 }
 
-function carry(p: Player, ball: Football, shield: boolean) {
+function carry(p: Player, ball: Football, shield: boolean, sprint = false) {
   // Turn around the foot instead of accelerating through the player's collision disc.
   const dx = ball.x-p.x, dz = ball.z-p.z
   const from = Math.atan2(dz,dx)
@@ -354,17 +430,54 @@ function carry(p: Player, ball: Football, shield: boolean) {
   if (running(p,'dribbleMagnet')) {
     // Keep the ball in front of the foot even on tight turns, without teleporting it.
     const a=from+clamp(Math.atan2(Math.sin(turn),Math.cos(turn)),-.62,.62)
-    ball.vx=(Math.cos(a)*.69-dx)*HZ
-    ball.vz=(Math.sin(a)*.69-dz)*HZ
+    ball.vx=(Math.cos(a)*.65-dx)*HZ
+    ball.vz=(Math.sin(a)*.65-dz)*HZ
     ball.y=ball.vy=ball.spin=0
     return
   }
-  const reach = shield ? .68 : .76 + speed(p)*.023
-  const r = radius + (reach-radius)*.24
+  if (!DRIBBLE.enabled) {
+    const reach = shield ? .68 : .76 + speed(p)*.023
+    const r = radius + (reach-radius)*.24
+    let pullX = (Math.cos(angle)*r-dx)*HZ
+    let pullZ = (Math.sin(angle)*r-dz)*HZ
+    if (SHOT_AIM.enabled) {
+      const pull = Math.hypot(pullX, pullZ)
+      if (pull > SHOT_AIM.maxCarryPull) {
+        const k = SHOT_AIM.maxCarryPull / pull
+        pullX *= k; pullZ *= k
+      }
+    }
+    ball.vx = p.vx + pullX
+    ball.vz = p.vz + pullZ
+    ball.spin = 0
+    return
+  }
+  const mode = shield && sprint ? DRIBBLE.agile : shield ? DRIBBLE.close : sprint ? DRIBBLE.sprint : DRIBBLE.normal
+  const moving = speed(p) > .35
+  // Rhythmic touch-and-chase during sprint: push the ball forward per stride so a visible
+  // gap opens up in front of the foot, just like FC Online's E sprint dribble.
+  if (sprint && !shield && moving) {
+    const forwardDist = dx * p.facing.x + dz * p.facing.z
+    const lateralDist = Math.abs(-dx * p.facing.z + dz * p.facing.x)
+    if (p.dribbleTimer <= 0 || forwardDist < .62 || lateralDist > .58) {
+      p.dribbleTimer = Math.round(mode.touchSec * HZ)
+      const targetX = p.x + p.facing.x * mode.push
+      const targetZ = p.z + p.facing.z * mode.push
+      const pushV = clamp(speed(p) + 2.4, 6.2, 10.6)
+      const to = unit(targetX - ball.x, targetZ - ball.z)
+      ball.vx = to.x * pushV
+      ball.vz = to.z * pushV
+      ball.spin = 0
+      return
+    }
+    // Between sprint strides let the ball roll freely ahead instead of magnetizing back.
+    return
+  }
+  const reach = mode.reach + (moving ? speed(p) * .018 : 0)
+  const r = radius + (reach - radius) * (shield ? .34 : .25)
   let pullX = (Math.cos(angle)*r-dx)*HZ
   let pullZ = (Math.sin(angle)*r-dz)*HZ
   if (SHOT_AIM.enabled) {
-    // Cap tangential orbit impulse so sudden diagonal turns cannot slingshot the ball away.
     const pull = Math.hypot(pullX, pullZ)
     if (pull > SHOT_AIM.maxCarryPull) {
       const k = SHOT_AIM.maxCarryPull / pull
@@ -431,9 +544,13 @@ export function stepSquads(s: Practice, inputs: readonly (Controls | undefined)[
       const cmd=restartCommand(s,inputs[play.taker],!inputs[play.taker])
       if (!cmd) return
       if (cmd.pass) {
-        passToMate(s,play.taker,local && !s.bots && play.team===0,'pass')
+        const g=POWER_BAR.enabled && p.barState==='charging' ? (p.charge<POWER_BAR.tapSeconds?.28:p.barValue) : undefined
+        const kind=passKind(cmd.action ?? (play.kind==='corner'?'loft':undefined))
+        passToMate(s,play.taker,local && !s.bots && play.team===0,kind,cmd,local,g)
+        cancelPowerBar(p,false)
       } else {
-        begin(p,s.ball,'stationary',p.facing)
+        const barOverride=play.kind==='penalty'?'penalty':play.kind==='direct'||play.kind==='ten'?'freeKick':undefined
+        begin(p,s.ball,'stationary',p.facing,0,POWER_BAR.enabled?s:undefined,barOverride)
         p.swing!.fixed=true
       }
       p.x=play.x-p.facing.x*.78
@@ -452,8 +569,13 @@ export function stepSquads(s: Practice, inputs: readonly (Controls | undefined)[
   }
   const field=s.players.slice(0,6)
   // Resolve activation before moving anyone so all slots use the same starting positions.
+  s.pressMate = undefined
   for (const [i,cmd] of inputs.entries()) {
     if (i<6 && cmd?.action==='skill' && !cmd.pass && !cmd.shoot && !cmd.charging) activate(s,i)
+    if (i<6 && cmd?.callPress && !inReach(field[i]!,s.ball)) {
+      const mates = [0,1,2].map(n=>field[i]!.team*3+n).filter(slot=>slot!==i && !inputs[slot])
+      if (mates.length) s.pressMate = mates.sort((a,b)=>distance(field[a]!,s.ball)-distance(field[b]!,s.ball))[0]
+    }
   }
   const chasers = [0,3].map(i => [i,i+1,i+2].reduce((a,b)=>distance(field[a]!,s.ball)<distance(field[b]!,s.ball)?a:b))
   for (const [i, player] of s.players.entries()) {
@@ -462,7 +584,7 @@ export function stepSquads(s: Practice, inputs: readonly (Controls | undefined)[
       if (s.started || s.heldBy>=0) updateKeeper(s,player)
     } else if (player.swing) continue
     else if (cmd) drive(player,cmd,s.ball)
-    else if (s.started && s.bots) computer(s, i, chasers[player.team]!)
+    else if (s.started && (s.bots || player.overlapRun > 0 || s.pressMate === i)) computer(s, i, chasers[player.team]!)
     else move(player, { x: 0, z: 0 }, false)
   }
   for (const p of field) {
@@ -489,13 +611,39 @@ export function stepSquads(s: Practice, inputs: readonly (Controls | undefined)[
     }
   }
   if (s.heldBy>=0) {
-    for (const p of field) {
-      if (p.windup) interrupt(p)
-      else if (p.barState==='charging') cancelPowerBar(p,true)
-    }
     const holder=s.players[s.heldBy]!
+    let userCharging=false
+    for (const [i,p] of field.entries()) {
+      if (p.windup) interrupt(p)
+      const cmd=inputs[i]
+      if (p.team===holder.team && cmd) {
+        if (cmd.pass || cmd.shoot) {
+          const isPunt=cmd.shoot || cmd.action==='loft' || cmd.action==='drivenCross' || cmd.action==='earlyCross'
+          const mode=isPunt ? 'punt' : cmd.action==='drivenPass' ? 'lowThrow' : 'throw'
+          const g=holder.barState==='charging' ? clamp(holder.barValue,.18,1) : .45
+          cancelPowerBar(holder,false)
+          cancelPowerBar(p,false)
+          distribute(s,cmd.aim,g,mode)
+          return
+        }
+        if (cmd.charging) {
+          userCharging=true
+          const bk=cmd.action==='pass'||cmd.action==='drivenPass'||cmd.action==='oneTwo' ? 'keeperThrow' : 'keeperPunt'
+          const profile=POWER_BAR.profiles[bk]
+          holder.barState='charging'; holder.barKind=bk
+          holder.charge=Math.min(POWER_BAR.maxWindupHoldSeconds,holder.charge+DT)
+          holder.barValue=clamp(holder.charge/profile.fillSeconds,0,1)
+          holder.barZone=zoneFor(bk,holder.barValue)
+          // Mirror keeper gauge onto the active teammate so the player sees the 4-bar fill.
+          p.barState='charging'; p.barKind=bk; p.charge=holder.charge; p.barValue=holder.barValue; p.barZone=holder.barZone
+          continue
+        }
+      }
+      if (p.barState==='charging') cancelPowerBar(p,true)
+    }
+    if (!userCharging && holder.barState==='charging') cancelPowerBar(holder,false)
     if (holder.keeper!.timer>=HZ*4) award(s,'indirect',other(holder.team),holder)
-    else if (holder.keeper!.timer>=HZ*1.4) distribute(s)
+    else if (!userCharging && holder.keeper!.timer>=HZ*1.4) distribute(s)
     return
   }
   const { ball } = s
@@ -503,7 +651,7 @@ export function stepSquads(s: Practice, inputs: readonly (Controls | undefined)[
   s.dribbler = -1
   // Resolve contested touches by distance, independent of message arrival order.
   const near = field.map((p,i) => ({ i, d: distance(p, ball) }))
-    .filter(({i,d}) => inputs[i] && d <= 1.34 && (ball.y ?? 0) <= .86).sort((a,b) => a.d-b.d)
+    .filter(({i,d}) => inputs[i] && d <= 1.45 && (ball.y ?? 0) <= .86).sort((a,b) => a.d-b.d)
   const tackle = near.find(({i,d}) => {
     const p = s.players[i]!
     if (!p.burst || !p.recovery || (ball.y ?? 0) > .46) return false
@@ -556,7 +704,7 @@ export function stepSquads(s: Practice, inputs: readonly (Controls | undefined)[
       cancelPowerBar(p, false)
       continue
     }
-    if (cmd && (cmd.shoot || cmd.action==='power')) requestShot(s,i,cmd,first===i,owner,local)
+    if (cmd && (cmd.shoot || (cmd.action==='power' && !cmd.charging) || cmd.action==='driven')) requestShot(s,i,cmd,first===i,owner,local)
     if (p.swing) continue
     if (!cmd || first !== i || p.recovery || s.loose) {
       if (p.skill==='dribbleMagnet') p.active=0
@@ -564,12 +712,39 @@ export function stepSquads(s: Practice, inputs: readonly (Controls | undefined)[
       cancelPowerBar(p, p.barState==='charging' || p.barCancelled)
       continue
     }
+    if (cmd.action === 'knockOn' && DRIBBLE.enabled && !p.cooldown && (ball.y ?? 0) < .42) {
+      const dir = cmd.x || cmd.z ? unit(cmd.x, cmd.z) : p.facing
+      p.facing = dir
+      p.vx = dir.x * DRIBBLE.knockOn.burstSpeed
+      p.vz = dir.z * DRIBBLE.knockOn.burstSpeed
+      p.burst = DRIBBLE.knockOn.burstTicks
+      p.cooldown = DRIBBLE.knockOn.cooldown
+      p.animation = 'sprint'
+      Object.assign(ball, { vx: dir.x * DRIBBLE.knockOn.pushSpeed, vz: dir.z * DRIBBLE.knockOn.pushSpeed, spin: 0 })
+      touch(s, i)
+      s.loose = 8
+      s.effect = undefined
+      continue
+    }
     if (cmd.pass) {
+      const charged=POWER_BAR.enabled && p.barState==='charging' && isPassBarKind(p.barKind)
+      const g=charged ? (p.charge<POWER_BAR.tapSeconds ? .26 : p.barValue) : undefined
+      const kind=passKind(cmd.action)
+      const hadVisibleBar=charged && p.charge>=POWER_BAR.showThreshold
+      const releasedKind=p.barKind
       cancelPowerBar(p, false)
-      passToMate(s,i,local && !s.bots,passKind(cmd.action),cmd,local)
+      passToMate(s,i,local && !s.bots,kind,cmd,local,g)
+      if (hadVisibleBar && g!==undefined) {
+        p.barState='released'
+        p.barReleasedValue=g
+        p.barKind=releasedKind
+        p.barZone=zoneFor(releasedKind!,g)
+        p.barFeedback=18
+      }
     }
     if (cmd.charging && !p.recovery && !p.barCancelled) {
-      const airborne = (ball.y ?? 0) > .42 || ((ball.y ?? 0) > .12 && (ball.vy ?? 0) > 2)
+      const passing=isPassBarKind(cmd.action)
+      const airborne = !passing && ((ball.y ?? 0) > .42 || ((ball.y ?? 0) > .12 && (ball.vy ?? 0) > 2))
       if (POWER_BAR.enabled && !airborne) {
         const barKind = barKindFor(p, cmd.action)
         const profile = POWER_BAR.profiles[barKind]
@@ -584,12 +759,12 @@ export function stepSquads(s: Practice, inputs: readonly (Controls | undefined)[
       } else {
         cancelPowerBar(p, false)
       }
-    } else if (!cmd.charging && !cmd.shoot) {
+    } else if (!cmd.charging && !cmd.shoot && !cmd.pass) {
       cancelPowerBar(p, false)
     }
-    if (!s.loose && (ball.y??0)<.42 && (running(p,'dribbleMagnet') || speed(p) > .15 || cmd.shield || i === owner) && (speed(ball) < 12 || i === owner)) {
+    if (!s.loose && (ball.y??0)<.42 && (running(p,'dribbleMagnet') || speed(p) > .15 || cmd.shield || i === owner) && (speed(ball) < 13 || i === owner)) {
       touch(s,i)
-      carry(p,ball,!!cmd.shield)
+      carry(p,ball,!!cmd.shield,!!cmd.sprint)
       s.dribbler = i
       s.effect = undefined
     }

@@ -14,14 +14,14 @@ function live() {
   slots.forEach(slot=>host.loaded(slot))
   for(let i=0;i<COUNTDOWN;i++) host.step()
   Object.assign(host.state,{kickoffLocked:false,kickoffTakerId:-1,seed:97})
-  host.state.players[2]!.x=6
-  host.state.ball.x=6.84
+  host.state.players[2]!.x=12
+  host.state.ball.x=12.84
   const send=(seq:number,fields:Partial<InputFrame>={})=>host.submit(2,{
     type:'input',seq,tick:seq,match:host.id,dx:0,dz:0,charging:false,shoot:false,pass:false,sprint:false,...fields,
   })
   return {host,send}
 }
-const kick={shoot:true,action:'curl',aim:{x:0,z:1}} as const
+const kick={shoot:true,action:'curl',aim:{x:1,z:.15}} as const
 function flight(delay:number) {
   const {host,send}=live()
   for(let i=1;i<=38;i++) {send(i,{charging:true,action:'curl'});host.step()}
@@ -41,9 +41,9 @@ it('TC-C-01 same seed and input reproduce the LAN shot and contact record',()=>{
   expect(a.track).toEqual(b.track)
   const packet=readPacket(compactSnapshot(a.frames.find(f=>f.state.release)!)) as Snapshot
   const release=packet.state.release!
-  expect(release.stamp).toMatchObject({seq:39,tick:39,seed:97,aim:{x:0,z:1}})
+  expect(release.stamp).toMatchObject({seq:39,tick:39,seed:97,aim:{x:1,z:.15}})
   expect(release.side).toBe(1)
-  expect(release.assist?.weight).toBe(.10)
+  expect(release.assist?.weight).toBe(.12)
   const ball={...release}
   for(const sample of a.track) {
     expect(distance(ball,sample)).toBeLessThan(1e-9)
@@ -115,14 +115,15 @@ it('LAN uses the receiver at server receipt, not the stale client formation',()=
   const pad=keyboard(client.state,true,()=>{},false)
   client.sample(.01)
   const mate=host.state.players[0]!
-  Object.assign(mate,{x:12,z:0})
-  pad.down('ArrowUp')
+  Object.assign(mate,{x:20,z:0})
+  pad.down('ArrowRight')
   pad.down('KeyS')
-  pad.up('ArrowUp')
+  pad.up('KeyS')
+  pad.up('ArrowRight')
   client.command(pad.sample(0,0))
   // An updated formation while queued cannot reroll the original selection.
   Object.assign(mate,{x:-2,z:-3})
-  Object.assign(host.state.players[1]!,{x:12,z:0})
+  Object.assign(host.state.players[1]!,{x:20,z:0})
   host.step()
   expect(host.state.effect?.receiver?.slot).toBe(0)
   expect(host.state.effect?.stamp?.seq).toBe(1)

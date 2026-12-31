@@ -96,11 +96,11 @@ describe('training simulation', () => {
     const s = practice('striker')
     s.ball.x=6
     const dir = { ...neutral(), x: -1, z: -1 }
-    for (let i=0; i<24; i++) stepPractice(s,dir)
-    expect(speed(s.players[2]!)).toBeCloseTo(5.6)
-    for (let i=0; i<24; i++) stepPractice(s,{ ...dir,sprint:true })
-    expect(speed(s.players[2]!)).toBeCloseTo(8.6)
-    for (let i=0; i<240; i++) stepPractice(s,{ ...dir,sprint:true })
+    for (let i=0; i<32; i++) stepPractice(s,dir)
+    expect(speed(s.players[2]!)).toBeCloseTo(5.5)
+    for (let i=0; i<32; i++) stepPractice(s,{ ...dir,sprint:true })
+    expect(speed(s.players[2]!)).toBeCloseTo(7.8)
+    for (let i=0; i<360; i++) stepPractice(s,{ ...dir,sprint:true })
     expect(speed(s.players[2]!)).toBe(0)
     expect(s.players[2]!.x).toBe(-END+PLAYER)
     expect(s.players[2]!.z).toBe(-SIDE+PLAYER)

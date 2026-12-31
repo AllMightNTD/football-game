@@ -8,14 +8,17 @@ function pack(p:Player) {
   return [p.x,p.z,p.vx,p.vz,p.facing.x,p.facing.z,p.home.x,p.home.z,p.team,p.role,
     p.animation,p.recovery,p.charge,p.burst,p.cooldown,p.windup,p.reload,
     p.skill,p.active,p.rest,p.keeper??null,p.swing??null,
-    p.stamina,p.barState,p.barValue,p.barKind??null,p.barZone??null,p.barFeedback,p.barReleasedValue,p.barCancelled] as const
+    p.stamina,p.barState,p.barValue,p.barKind??null,p.barZone??null,p.barFeedback,p.barReleasedValue,p.barCancelled,
+    p.dribbleTimer,p.overlapRun,p.timedGrade??null] as const
 }
 function unpack([x,z,vx,vz,fx,fz,hx,hz,team,role,animation,recovery,charge,burst,
   cooldown,windup,reload,skill,active,rest,keeper,swing,
-  stamina,barState,barValue,barKind,barZone,barFeedback,barReleasedValue,barCancelled]:ReturnType<typeof pack>):Player {
+  stamina,barState,barValue,barKind,barZone,barFeedback,barReleasedValue,barCancelled,
+  dribbleTimer,overlapRun,timedGrade]:ReturnType<typeof pack>):Player {
   return {x,z,vx,vz,facing:{x:fx,z:fz},home:{x:hx,z:hz},team,role,animation,recovery,charge,
     burst,cooldown,windup,reload,skill,active,rest,keeper:keeper??undefined,swing:swing??undefined,
-    stamina,barState,barValue,barKind:barKind??undefined,barZone:barZone??undefined,barFeedback,barReleasedValue,barCancelled}
+    stamina,barState,barValue,barKind:barKind??undefined,barZone:barZone??undefined,barFeedback,barReleasedValue,barCancelled,
+    dribbleTimer:dribbleTimer??0,overlapRun:overlapRun??0,timedGrade:timedGrade??undefined}
 }
 function encode(frame:Snapshot) {
   return {...frame,layout:1 as const,state:{...frame.state,players:frame.state.players.map(pack)}}

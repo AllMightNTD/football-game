@@ -16,7 +16,7 @@ it('uses R once, keeps R loft on WASD and leaves D+F intact',()=>{
     expect(pad.sample(0,0).action).toBe('skill')
     expect(pad.sample(0,0).action).toBeUndefined()
     pad.up(key)
-    if (wasd) {pad.down('KeyR');expect(pad.sample(0,0).action).toBe('loft')}
+    if (wasd) {pad.down('KeyR');pad.up('KeyR');expect(pad.sample(0,0).action).toBe('loft')}
   }
 })
 
@@ -28,7 +28,7 @@ it('accelerates for exactly 120 ticks, then decelerates and rejects early reacti
   stepPractice(s,{...use,x:1})
   for(let i=1;i<120;i++) stepPractice(s,run)
   expect(p.active).toBe(1)
-  expect(speed(p)).toBeCloseTo(11.7)
+  expect(speed(p)).toBeCloseTo(10.6)
   stepPractice(s,use)
   expect(p.active).toBe(0)
   expect(p.rest).toBe(480)

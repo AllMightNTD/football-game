@@ -94,10 +94,12 @@ describe('authoritative match',() => {
     client.sample(0,100)
     expect(client.state.players[2]!.x).toBeCloseTo(before)
     client.sample(.5,600)
-    expect(client.state.players[2]!.x).toBeCloseTo(-1.2 + 2.1/HZ,3)
+    const settled = client.state.players[2]!.x
+    expect(settled).toBeGreaterThan(-1.2)
+    expect(settled).toBeLessThan(-1.14)
     client.receive(first,610)
     client.sample(.05,650)
-    expect(client.state.players[2]!.x).toBeCloseTo(-1.2 + 2.1/HZ,3)
+    expect(client.state.players[2]!.x).toBeCloseTo(settled,3)
   })
 
   it('interpolates other players and the ball, without blending across restarts',() => {

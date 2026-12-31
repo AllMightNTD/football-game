@@ -36,16 +36,20 @@ function arrival(range:number,power:number,lift:number) {
 }
 
 // Run once on the simulation that owns the ball. Slot order breaks exact ties.
-export function assistPass(s:Practice,index:number,kind:Pass,aim:Point,strength:number,power:number,lift:number,lead:number) {
+// When gauge (0..1) is supplied from the unified FCO power bar, low power prefers
+// closer teammates while higher power (>2 bars) skips near teammates to pick farther runners.
+export function assistPass(s:Practice,index:number,kind:Pass,aim:Point,strength:number,power:number,lift:number,lead:number,gauge?:number) {
   const p=s.players[index]!, held=!!(aim.x||aim.z)
   const raw=held?unit(aim.x,aim.z):p.facing
   const cone=held?ASSIST.keyCone:ASSIST.facingCone
+  const maxRange=pitch.length*ASSIST.radius[kind]
+  const desiredDist=gauge!==undefined ? maxRange*clamp(.16+gauge*.84,.16,1) : undefined
   let best=Infinity, direction=raw, receiver:Receiver|undefined
   for(const [slot,mate] of s.players.entries()) {
     if(mate===p || mate.team!==p.team || mate.keeper || mate.recovery || mate.swing || mate.windup ||
        slot===s.restricted || slot===s.kickoffTakerId) continue
     const d=distance(p,mate)
-    if(!d || d>pitch.length*ASSIST.radius[kind]) continue
+    if(!d || d>maxRange) continue
     const angle=degrees(raw,unit(mate.x-p.x,mate.z-p.z))
     if(angle>cone+1e-9) continue
     const base=mix(raw,unit(mate.x-p.x,mate.z-p.z),strength)
@@ -66,7 +70,8 @@ export function assistPass(s:Practice,index:number,kind:Pass,aim:Point,strength:
     if(Math.abs(x)>END-BALL || Math.abs(z)>SIDE-BALL) continue
     const dir=unit(x-p.x,z-p.z)
     const blocked=obstructed(s,p,{x,z})
-    const score=angle+d*ASSIST.distancePenalty+(blocked?ASSIST.blockedPenalty:0)
+    const distScore=desiredDist!==undefined ? Math.abs(d-desiredDist)*1.65 : d*ASSIST.distancePenalty
+    const score=angle+distScore+(blocked?ASSIST.blockedPenalty:0)
     if(score>=best) continue
     best=score
     direction=dir
@@ -81,8 +86,8 @@ export function assistShot(s:Practice,p:Player,a:Swing,local:boolean) {
   if(!ASSIST.enabled || s.kickoffLocked || s.setPiece || !a.controlled ||
      ['volley','long','chip','whiff','blocked'].includes(a.kind)) return
   const cfg=local?ASSIST.practice:ASSIST.match
-  const curl=a.kind==='curl'
-  const weight=curl?cfg.curl:cfg.shot*(a.kind==='power'?ASSIST.powerFactor:1)
+  const curved=a.kind==='curl'||a.kind==='trivela'
+  const weight=curved?cfg.curl:cfg.shot*(a.kind==='power'?ASSIST.powerFactor:1)
   const sign=p.team?-1:1, dx=sign*END-p.x
   const d=Math.hypot(dx,p.z)
   if(!weight || a.aim.x*sign<=0 || d>ASSIST.shotRange ||
@@ -94,19 +99,20 @@ export function assistShot(s:Practice,p:Player,a:Swing,local:boolean) {
   const rawZ=p.z+dx*a.aim.z/a.aim.x
   let side=Math.sign(rawZ) || (bias<.5?-1:1)
   if(occupied && side===Math.sign(keeper.z) && bias<ASSIST.oppositeChance[s.difficulty]) side=-side
-  const z=curl?p.z:side*edge
+  const z=curved?clamp(rawZ,-edge,edge):side*edge
   const ideal=unit(dx,z-p.z)
   if(Math.abs(z)>edge || degrees(a.aim,ideal)>ASSIST.cancelAngle) return
-  if(!curl) {
+  if(!curved) {
     const blended=mix(a.aim,ideal,weight)
     const safeZ=clamp(p.z+dx*blended.z/blended.x,-edge,edge)
     a.aim=p.facing=unit(dx,safeZ-p.z)
   }
   a.assist={x:sign*END,z,weight}
   // At the chosen horizontal speed, shift the first landing toward the goal.
-  // A curl only changes depth. Overhit penalties remain outside this adjustment.
-  if(a.lockedLift!==undefined && a.lockedPower) {
-    const base=curl?3.7:a.kind==='power'?4.4:1.1+(a.gauge??0)*1.65
+  // Driven low shots stay flat on the turf; curl adjusts depth without altering aim axis.
+  if(a.lockedLift!==undefined && a.lockedPower && a.kind!=='driven') {
+    const base=a.kind==='curl'?4.1+(a.gauge??0)*1.3:a.kind==='trivela'?3.2+(a.gauge??0)*1.1:
+      a.kind==='power'?3.4+(a.gauge??0)*1.2:.9+(a.gauge??0)*1.75
     const flight=Math.abs(dx/a.aim.x)/a.lockedPower
     a.lockedLift+=(7.5*flight-base)*weight
   }

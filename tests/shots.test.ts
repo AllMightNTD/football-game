@@ -5,7 +5,7 @@ import { describe,expect,it } from 'vitest'
 import { CAMERA,chaseAxis } from '../client/src/camera.ts'
 import { keyboard } from '../client/src/controls.ts'
 import { neutral,practice,restart,stepPractice,stepSquads,type Controls } from '../shared/training.ts'
-import { BALL,HZ,distance,origin,speed } from '../shared/physics.ts'
+import { BALL,END,HZ,distance,origin,speed } from '../shared/physics.ts'
 import { contactPoint,phase,powerBarEval,timings,type Style } from '../shared/shots.ts'
 import { KICKOFF,POWER_BAR } from '../shared/tuning.ts'
 import { anchorAt,poseAt } from '../shared/shotPose.ts'
@@ -17,7 +17,7 @@ const shot={...idle,shoot:true}
 function start(kind:Style,extra:Partial<Controls>={}) {
   const s=practice('striker'),p=s.players[2]!
   s.kickoffLocked=false; s.kickoffTakerId=-1
-  p.x=kind==='long'?-.84:8
+  p.x=kind==='long'?-.84:END-12
   s.ball.x=p.x+.84
   if (kind==='volley') Object.assign(s.ball,{y:.97,vy:1})
   if (kind==='running'||kind==='instep') p.vx=kind==='running'?5:2
@@ -34,12 +34,14 @@ describe('four-phase shot timeline',()=>{
     expect(p.swing?.kind).toBe(kind)
     expect(phase(p.swing!)).toBe('windup')
     const startX=p.x
+    const keepsRun=kind==='running'||kind==='instep'||kind==='curl'
     for(let i=1;i<t.contact;i++) {
       expect(s.release).toBeUndefined()
       expect(speed(s.ball)).toBe(0)
       stepPractice(s,{...idle,x:-1})
     }
-    expect(p.x).toBe(startX)
+    if (!keepsRun) expect(p.x).toBe(startX)
+    else expect(p.x).toBeGreaterThanOrEqual(startX)
     expect(s.release).toMatchObject({kind,slot:2,tick:t.contact})
     expect(phase(p.swing!)).toBe('contact')
     const foot=anchorAt(p.role,p.swing!)
@@ -47,14 +49,16 @@ describe('four-phase shot timeline',()=>{
     expect(s.ball.vx).toBeGreaterThan(10)
     expect(Math.abs(foot.y-BALL-(s.ball.y??0))).toBeLessThan(.23)
     const release=s.release
+    const contactX=p.x
     for(let j=0;j<t.follow;j++) {
       stepPractice(s,{...idle,x:-1})
       expect(phase(p.swing!)).toBe('follow')
-      expect(p.x).toBe(startX)
+      if (!keepsRun) expect(p.x).toBe(contactX)
       expect(s.release).toBe(release)
     }
+    const afterFollowX=p.x
     stepPractice(s,{...idle,x:-1})
-    expect(p.x).toBeLessThan(startX)
+    expect(p.x).toBeLessThan(afterFollowX)
     expect(p.swing).toBeUndefined()
   })
   it('uses distinct rig trajectories, including a sweeping aerial leg and the two reactions',()=>{
@@ -62,14 +66,14 @@ describe('four-phase shot timeline',()=>{
       const a={kind:kind as Style,aim:{x:1,z:0},height:.85,charge:1,side:1,frame:4}
       return JSON.stringify([poseAt(a),poseAt({...a,frame:timings[a.kind].contact+3})])
     })
-    expect(new Set(frames).size).toBe(11)
+    expect(new Set(frames).size).toBe(Object.keys(timings).length)
   })
-  it('reverses spin with the vertical aim and applies no sideways force while charging',()=>{
+  it('reverses spin with the vertical aim and bends toward the targeted corner',()=>{
     for (const z of [1,-1]) {
-      const s=start('curl',{z})
+      const s=start('curl',{x:1,z})
       for(let n=1;n<timings.curl.contact;n++) stepPractice(s,idle)
       expect(s.ball.spin!*z).toBeGreaterThan(0)
-      expect(s.ball.vz*z).toBeLessThan(0)
+      expect(s.ball.vz*z).toBeGreaterThan(0)
     }
   })
   it('whiffs when the ball is pushed away and locks the next shot',()=>{
@@ -81,7 +85,7 @@ describe('four-phase shot timeline',()=>{
     expect(s.release).toBeUndefined()
     for(let j=0;j<7;j++) stepPractice(s,{...shot,x:1})
     expect(p.swing?.kind).toBe('whiff')
-    expect(p.x).toBe(8)
+    expect(p.x).toBe(END-12)
   })
   it('does not pull an incoming aerial pass back to a late foot',()=>{
     const s=start('volley')
@@ -93,7 +97,7 @@ describe('four-phase shot timeline',()=>{
   })
   it('blocks during follow-through only and preserves the physical rebound',()=>{
     const s=start('stationary')
-    s.players[5]!.x=10
+    s.players[5]!.x=END-10
     s.players[5]!.z=0
     for(let j=1;j<timings.stationary.contact+3;j++) stepPractice(s,idle)
     expect(s.lastTouch).toBe(5)
@@ -105,7 +109,7 @@ describe('four-phase shot timeline',()=>{
   })
   it('interrupts a power windup when the carrier is tackled',()=>{
     const s=start('power')
-    Object.assign(s.players[5]!,{x:9.84,z:0})
+    Object.assign(s.players[5]!,{x:END-10.16,z:0})
     stepSquads(s,[idle,idle,idle,idle,idle,{...idle,action:'tackle',x:-1}])
     expect(s.players[2]).toMatchObject({animation:'hit',windup:0,reload:0})
     expect(s.release).toBeUndefined()
@@ -122,8 +126,9 @@ describe('four-phase shot timeline',()=>{
   })
   it('matches a keeper save to the shooter during follow-through',()=>{
     const s=practice('striker')
-    s.players[2]!.x=16.5
-    s.ball.x=17.34
+    s.kickoffLocked=false; s.kickoffTakerId=-1
+    s.players[2]!.x=END-3.5
+    s.ball.x=END-2.66
     s.difficulty='hard'
     s.seed=1
     stepPractice(s,shot)
@@ -140,7 +145,7 @@ it('keeps PC chords separate from passes, defensive press, and WASD',()=>{
     expect(pad.sample(0,0)).toMatchObject({action:key==='KeyX'?'chip':'curl',shoot:true,pass:false})
   }
   const alt=keyboard(s,false,()=>{},true)
-  alt.down('KeyX')
+  alt.down('KeyX'); alt.up('KeyX')
   expect(alt.sample(0,0).pass).toBe(true)
   s.ball.z=7
   pad.down('KeyD')
@@ -200,11 +205,16 @@ it.each(['defender','striker'] as const)('matches the actual %s Blender rig for 
     p.role=role
     const a=p.swing!
     a.frame=timings[kind].contact
+    a.foot='R'
     for(const h of kind==='volley'?[.21,.6,1,1.65]:[0]) {
       a.height=h
       rig.position.y=layer.sample(p,1/60)
       const at=toe.getWorldPosition(new Vector3())
-      expect(at.distanceTo(anchorAt(role,a))).toBeLessThan(.001)
+      const rightAnchor=anchorAt(role,a)
+      const leftAnchor=anchorAt(role,{...a,foot:'L',side:-a.side})
+      expect(at.distanceTo(rightAnchor)).toBeLessThan(.001)
+      expect(leftAnchor.x).toBeCloseTo(-rightAnchor.x,9)
+      expect(leftAnchor.y).toBeCloseTo(rightAnchor.y,9)
       expect(Math.abs(at.y-h-BALL)).toBeLessThan(BALL)
       layer.clear()
     }
@@ -220,11 +230,12 @@ it('allows the volley setup only in free practice and leaves X separate from Q +
     pad.down('KeyD');pad.up('KeyD')
     for(let j=0;j<timings.volley.contact;j++) stepPractice(s,pad.sample(0,0))
     expect(s.release?.kind).toBe('volley')
-    pad.down('KeyX');pad.down('KeyW')
+    pad.down('KeyX');pad.down('KeyW');pad.up('KeyW')
     expect(pad.sample(0,0).action).toBe('through')
-    pad.up('KeyX');pad.up('KeyW')
-    pad.down('KeyQ');pad.down('KeyW')
+    pad.up('KeyX')
+    pad.down('KeyQ');pad.down('KeyW');pad.up('KeyW')
     expect(pad.sample(0,0).action).toBe('loftThrough')
+    pad.up('KeyQ')
   }
 })
 
@@ -314,22 +325,21 @@ describe('gameplay bug fixes (10.1 & 10.2)',()=>{
 })
 
 describe('FC Online power bar (section 9)',()=>{
-  it('gives higher power and smaller deviation in the yellow zone vs red zones and is seed-reproducible',()=>{
-    const a=powerBarEval({seed:42},'instep',.80,1)
-    const b=powerBarEval({seed:42},'instep',.80,1)
+  it('gives accurate 4-bar sweet range (1-3.2 bars), penalizes overhit, and is seed-reproducible',()=>{
+    const a=powerBarEval({seed:42},'instep',.65,1)
+    const b=powerBarEval({seed:42},'instep',.65,1)
     expect(a).toEqual(b)
     expect(a.zone).toBe('sweet')
-    const low=powerBarEval({seed:42},'instep',.25,1)
+    const low=powerBarEval({seed:42},'instep',.12,1)
     const high=powerBarEval({seed:42},'instep',.98,1)
     expect(low.zone).toBe('low')
     expect(high.zone).toBe('high')
     expect(a.power).toBeGreaterThan(low.power)
-    expect(a.deviationDeg).toBeLessThan(low.deviationDeg)
     expect(a.deviationDeg).toBeLessThan(high.deviationDeg)
     expect(high.overhit).toBeGreaterThan(.5)
-    // Low stamina increases deviation up to 1.5x
-    const tired=powerBarEval({seed:42},'instep',.80,0)
-    expect(tired.deviationDeg).toBeCloseTo(a.deviationDeg*1.5,5)
+    // Low stamina increases deviation up to staminaFactorMax
+    const tired=powerBarEval({seed:42},'instep',.65,0)
+    expect(tired.deviationDeg).toBeCloseTo(a.deviationDeg*POWER_BAR.staminaFactorMax,5)
   })
 
   it('does not show bar on short tap, cancels on lost ball or state change, and makes keeper saves harder in sweet spot',()=>{

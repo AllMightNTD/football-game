@@ -1,16 +1,22 @@
 import { clamp } from '../../shared/physics.ts'
 
-// Metres, degrees, inverse seconds. The initial view on a 16:9 screen spans about 20 metres.
+export type CameraMode = 'tele' | 'close'
+// Metres, degrees, inverse seconds. Default 'tele' mirrors FC Online Tele Broadcast (~29m horizontal span).
 export const CAMERA = {
-  distance:21, pitch:35, fov:30, foreground:1.26, widePitch:49, zoomMin:.68, zoomMax:1.65,
-  pan:8, framing:5.6, lookAhead:.095, maxLead:2.5, sprintZoom:.08, shotZoom:.19,
+  distance:28, pitch:39, fov:28, foreground:1.35, widePitch:49, zoomMin:.65, zoomMax:1.55,
+  pan:7.5, framing:5.4, lookAhead:.11, maxLead:3.6, sprintZoom:.02, shotZoom:.07, powerZoom:-.22,
+  zFollow:.58,
+  presets:{
+    tele:  { distance:28, pitch:39, fov:28, zFollow:.58, sprintZoom:.02, shotZoom:.07 },
+    close: { distance:21, pitch:35, fov:30, zFollow:1.0, sprintZoom:.06, shotZoom:.14 },
+  },
 }
 export const damping=(rate:number,dt:number)=>dt>0 ? -Math.expm1(-rate*dt) : 1
 export function chaseAxis(pos:number,player:number,ball:number,v:number,runner:number,
-                          limit:number,radius:number,flight:number,dt:number) {
+                          limit:number,radius:number,flight:number,dt:number,scale=1) {
   const local=player+clamp((ball-player)*.42+runner*.14,-radius,radius)
   const lead=clamp(v*CAMERA.lookAhead,-CAMERA.maxLead,CAMERA.maxLead)
-  const target=clamp(local+(ball+lead-local)*flight,-limit,limit)
+  const target=clamp((local+(ball+lead-local)*flight)*scale,-limit,limit)
   return pos+(target-pos)*damping(CAMERA.pan,dt)
 }
 

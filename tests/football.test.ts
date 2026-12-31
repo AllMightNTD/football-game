@@ -25,6 +25,7 @@ describe('PC keyboard', () => {
     pad.up('KeyD')
     expect(pad.sample(0,0)).toMatchObject({action:'chip',shoot:true})
     pad.down('KeyW')
+    pad.up('KeyW')
     expect(pad.sample(0,0)).toMatchObject({action:'loftThrough',pass:true})
   })
 
@@ -61,8 +62,8 @@ describe('street football techniques', () => {
     s.kickoffLocked = false; s.kickoffTakerId = -1
     const p = s.players[2]!
     for (let i=0;i<22;i++) stepPractice(s,{...neutral(),shield:true,x:1})
-    expect(speed(p)).toBeCloseTo(2.8)
-    expect(distance(s.ball,p)).toBeLessThan(.8)
+    expect(speed(p)).toBeCloseTo(4.1)
+    expect(distance(s.ball,p)).toBeLessThan(.75)
     stepPractice(s,{...neutral(),action:'tackle'})
     expect(s.ball.vx).toBeGreaterThan(7)
     const away = practice('striker')

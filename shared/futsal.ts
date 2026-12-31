@@ -1,4 +1,4 @@
-import { BALL, END, HZ, MOUTH, SIDE, clamp, distance, origin, type Point, type Team } from './physics.ts'
+import { AREA_RADIUS, BALL, END, HZ, MOUTH, SIDE, clamp, distance, origin, type Point, type Team } from './physics.ts'
 import { POWER_BAR } from './tuning.ts'
 import { cancelPowerBar, zoneFor } from './shots.ts'
 import { hold, inArea, ownEnd } from './keeper.ts'
@@ -25,12 +25,12 @@ export function award(s:Practice, kind:SetPiece['kind'], team:Team, point:Point)
   let x=clamp(point.x,-END+.4,END-.4), z=clamp(point.z,-SIDE+.4,SIDE-.4)
   const sign=team===0?1:-1
   const shot=kind==='ten'||kind==='penalty'
-  if (shot) { x=sign*(END-(kind==='ten'?10:6)); z=0 }
+  if (shot) { x=sign*(END-(kind==='ten'?AREA_RADIUS+4:AREA_RADIUS)); z=0 }
   if (kind==='corner') { x=sign*(END-.15); z=Math.sign(point.z)* (SIDE-.15) }
   if (kind==='kickIn') z=Math.sign(point.z)*SIDE
   if (kind==='indirect' && inArea(point,other(team))) {
     z=clamp(z,-MOUTH,MOUTH)
-    x=sign*(END-6)
+    x=sign*(END-AREA_RADIUS)
   }
   s.ball={...origin(),x,z}
   s.heldBy=s.dribbler=s.restricted=-1
@@ -118,19 +118,21 @@ export function restartCommand(s:Practice,cmd:Controls|undefined,auto:boolean):C
     const d=Math.hypot(x,z)
     p.facing={x:x/d,z:z/d}
   }
-  if (cmd?.charging && kind!=='kickIn') {
+  if (cmd?.charging) {
     if (POWER_BAR.enabled) {
-      const profile=POWER_BAR.profiles.instep
+      const barKind=cmd.action && cmd.action in POWER_BAR.profiles ? cmd.action as keyof typeof POWER_BAR.profiles
+        : kind==='penalty'?'penalty':kind==='direct'||kind==='ten'?'freeKick':kind==='corner'?'loft':kind==='kickIn'?'pass':'instep'
+      const profile=POWER_BAR.profiles[barKind]
       p.barState='charging'
-      p.barKind='instep'
+      p.barKind=barKind
       p.charge=Math.min(POWER_BAR.maxWindupHoldSeconds,p.charge+1/HZ)
       p.barValue=clamp(p.charge/profile.fillSeconds,0,1)
-      p.barZone=zoneFor('instep',p.barValue)
+      p.barZone=zoneFor(barKind,p.barValue)
     } else {
       p.charge=Math.min(1.3,p.charge+1/HZ)
       p.barValue=clamp(p.charge/1.3,0,1)
     }
-  } else if (!cmd?.charging && !cmd?.shoot) {
+  } else if (!cmd?.charging && !cmd?.shoot && !cmd?.pass) {
     cancelPowerBar(p,false)
   }
   if (kind==='penalty' && play.time>=10*HZ) auto=true

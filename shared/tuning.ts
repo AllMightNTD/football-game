@@ -1,30 +1,48 @@
 // SI units. Spin is signed from the shooter's perspective (+1 bends right).
 export const CURL = {
-  spinPerPower:.6, maxSpin:18, magnus:.05, decay:.8,
-  maxMidpointRatio:.08, defaultSide:1, groundDecay:1.7,
-  bounceRetention:.82, impactRetention:.28, trail:true,
+  spinPerPower:.72, maxSpin:22, magnus:.075, decay:.72,
+  maxMidpointRatio:.13, defaultSide:1, groundDecay:1.6,
+  bounceRetention:.84, impactRetention:.28, trail:true,
 }
 export const ASSIST = {
   enabled:true,
-  practice:{pass:.70,shot:.40,curl:.15}, match:{pass:.50,shot:.25,curl:.10},
+  practice:{pass:.70,shot:.40,curl:.18}, match:{pass:.50,shot:.25,curl:.12},
   // Degrees, metres, fractions of pitch length.
-  facingCone:45, keyCone:40, laneRadius:.85, blockedPenalty:60, distancePenalty:.15,
-  radius:{pass:.45,through:.7,loft:.85,loftThrough:1}, lead:true, marker:true,
-  throughLead:3.8, maxFlight:2.6, receiveGrace:.24,
-  shotRange:14, goalAngle:60, cancelAngle:35, margin:.15, powerFactor:.5,
-  keeperOffset:.35, oppositeChance:{easy:.85,normal:.65,hard:.45},
+  facingCone:45, keyCone:40, laneRadius:.9, blockedPenalty:60, distancePenalty:.15,
+  radius:{pass:.45,drivenPass:.52,oneTwo:.45,through:.72,loftThrough:1,threadedThrough:.76,loft:.85,drivenCross:.85,earlyCross:.92,lowCross:.72}, lead:true, marker:true,
+  throughLead:4.8, maxFlight:2.8, receiveGrace:.28,
+  shotRange:21, goalAngle:62, cancelAngle:35, margin:.14, powerFactor:.5,
+  keeperOffset:.40, oppositeChance:{easy:.85,normal:.65,hard:.45},
 }
-export const POWER = { multiplier:1.3, degrees:4, windup:.45, cooldown:12, stamina:0 }
-export const SHOT_AIM = { enabled:true, maxCarryPull:9.5 }
+export const POWER = { multiplier:1.27, degrees:3.5, windup:.52, cooldown:10, stamina:0 }
+export const SHOT_AIM = { enabled:true, maxCarryPull:10.5 }
+export const DRIBBLE = {
+  enabled:true,
+  // Speed (m/s), turn limit (deg/s), target ball distance (m), touch interval (s), forward knock (m).
+  close:  { speed:4.1, turnDeg:560, reach:.52, touchSec:.20, push:.56 },
+  agile:  { speed:5.9, turnDeg:460, reach:.60, touchSec:.25, push:.72 },
+  normal: { speed:5.5, turnDeg:420, reach:.72, touchSec:.34, push:.88 },
+  sprint: { speed:7.8, turnDeg:175, reach:1.28, touchSec:.48, push:1.52 },
+  knockOn:{ pushSpeed:11.6, burstSpeed:8.9, burstTicks:34, cooldown:46 },
+  jockeyFactor:.78,
+}
 export const KICKOFF = {
   enabled:true,
-  circleRadius:3.0,
+  circleRadius:4.2,
   lockSeconds:.2,
-  takerOffset:.84,
+  takerOffset:.92,
   botDelay:.65,
 }
-export type ShotBarKind = 'instep' | 'power' | 'curl' | 'chip' | 'long'
+export type BarKind =
+  | 'instep' | 'power' | 'curl' | 'chip' | 'trivela' | 'long'
+  | 'pass' | 'oneTwo' | 'drivenPass'
+  | 'through' | 'loftThrough' | 'threadedThrough'
+  | 'loft' | 'drivenCross' | 'earlyCross' | 'lowCross'
+  | 'clearance' | 'keeperThrow' | 'keeperPunt'
+  | 'penalty' | 'freeKick'
+export type ShotBarKind = BarKind
 export type PowerZone = 'low' | 'sweet' | 'high'
+export type TimedGrade = 'green' | 'yellow' | 'red'
 export type PowerCurve = 'linear' | 'easeIn'
 export type PowerBarState = 'idle' | 'charging' | 'released' | 'cancelled'
 export interface BarProfile {
@@ -36,38 +54,62 @@ export interface BarProfile {
 }
 export const POWER_BAR = {
   enabled:true,
+  timedFinishing:false,
   position:'overhead' as 'overhead' | 'hud',
-  tapSeconds:.15,
+  tapSeconds:.12,
+  showThreshold:.04,
   curve:'linear' as PowerCurve,
-  minPowerRatio:.56,
-  deviationSlopeDeg:1.4,
+  minPowerRatio:.45,
+  // FCO 4-bar model: 1.0–3.2 bars (0.25–0.80) stay accurate; >3.3 bars overhit.
+  sweetMin:.25,
+  deviationSlopeDeg:1.8,
   maxDeviationDeg:14,
   staminaFactorMin:1.0,
-  staminaFactorMax:1.5,
-  staminaDrainPerSec:.08,
+  staminaFactorMax:1.45,
+  staminaDrainPerSec:.07,
   staminaRecoverPerSec:.14,
-  shotStaminaCost:.04,
-  powerStaminaCost:.10,
+  shotStaminaCost:.035,
+  powerStaminaCost:.09,
   maxWindupHoldSeconds:1.15,
-  sweetSpotKeeperPenalty:{ easy:.24, normal:.16, hard:.10 } as Record<Difficulty, number>,
+  sweetSpotKeeperPenalty:{ easy:.22, normal:.15, hard:.09 } as Record<Difficulty, number>,
   profiles:{
-    // Default yellow zone: 75%–85% (center 0.80, width 0.10 -> halfWidth 0.05)
-    instep:{ fillSeconds:.80, maxPower:31.0, center:.80, halfWidth:.05, baseDev:.8 },
-    power: { fillSeconds:.60, maxPower:40.3, center:.80, halfWidth:.035, baseDev:2.2 },
-    curl:  { fillSeconds:.80, maxPower:28.5, center:.80, halfWidth:.05, baseDev:.9 },
-    chip:  { fillSeconds:1.00, maxPower:22.6, center:.78, halfWidth:.08, baseDev:1.4 },
-    long:  { fillSeconds:.80, maxPower:34.7, center:.84, halfWidth:.05, baseDev:2.4 },
-  } as Record<ShotBarKind, BarProfile>,
+    // Shooting (D)
+    instep:          { fillSeconds:.78, maxPower:33.5, center:.65, halfWidth:.16, baseDev:.7 },
+    power:           { fillSeconds:.85, maxPower:42.5, center:.80, halfWidth:.12, baseDev:1.6 },
+    curl:            { fillSeconds:.75, maxPower:30.0, center:.58, halfWidth:.15, baseDev:.8 },
+    chip:            { fillSeconds:.85, maxPower:23.5, center:.52, halfWidth:.15, baseDev:1.0 },
+    trivela:         { fillSeconds:.76, maxPower:31.5, center:.65, halfWidth:.15, baseDev:1.0 },
+    long:            { fillSeconds:.82, maxPower:36.5, center:.74, halfWidth:.14, baseDev:1.7 },
+    penalty:         { fillSeconds:.80, maxPower:31.5, center:.48, halfWidth:.14, baseDev:.8 },
+    freeKick:        { fillSeconds:.82, maxPower:33.0, center:.60, halfWidth:.14, baseDev:.9 },
+    // Passing (S)
+    pass:            { fillSeconds:.72, maxPower:24.5, center:.42, halfWidth:.25, baseDev:0 },
+    oneTwo:          { fillSeconds:.72, maxPower:24.5, center:.42, halfWidth:.25, baseDev:0 },
+    drivenPass:      { fillSeconds:.72, maxPower:29.0, center:.55, halfWidth:.22, baseDev:0 },
+    // Through balls (W)
+    through:         { fillSeconds:.78, maxPower:26.5, center:.55, halfWidth:.25, baseDev:0 },
+    loftThrough:     { fillSeconds:.82, maxPower:25.5, center:.58, halfWidth:.22, baseDev:0 },
+    threadedThrough: { fillSeconds:.78, maxPower:28.0, center:.60, halfWidth:.22, baseDev:0 },
+    // Crosses / Long balls (A)
+    loft:            { fillSeconds:.85, maxPower:28.5, center:.62, halfWidth:.24, baseDev:0 },
+    drivenCross:     { fillSeconds:.80, maxPower:30.0, center:.62, halfWidth:.22, baseDev:0 },
+    earlyCross:      { fillSeconds:.82, maxPower:27.5, center:.58, halfWidth:.22, baseDev:0 },
+    lowCross:        { fillSeconds:.60, maxPower:25.5, center:.45, halfWidth:.25, baseDev:0 },
+    // Defense & Goalkeeper
+    clearance:       { fillSeconds:.60, maxPower:30.0, center:.65, halfWidth:.25, baseDev:1.4 },
+    keeperThrow:     { fillSeconds:.72, maxPower:22.0, center:.50, halfWidth:.30, baseDev:0 },
+    keeperPunt:      { fillSeconds:.80, maxPower:31.0, center:.68, halfWidth:.22, baseDev:0 },
+  } as Record<BarKind, BarProfile>,
 }
 export const difficultyNames = { easy:'Dễ', normal:'Vừa', hard:'Khó' }
 export type Difficulty = keyof typeof difficultyNames
 // Times in seconds and distances in metres. A save is rolled once, never per frame.
 export const KEEPER = {
-  easy:   { delay:.32, pace:3.6, reach:1.04, save:.68, catch:.58, error:.58 },
-  normal: { delay:.21, pace:4.8, reach:1.32, save:.85, catch:.70, error:.34 },
-  hard:   { delay:.13, pace:5.8, reach:1.52, save:.94, catch:.81, error:.17 },
+  easy:   { delay:.30, pace:4.0, reach:1.18, save:.68, catch:.58, error:.58 },
+  normal: { delay:.20, pace:5.2, reach:1.48, save:.85, catch:.70, error:.34 },
+  hard:   { delay:.12, pace:6.2, reach:1.70, save:.94, catch:.81, error:.17 },
 }
-export const NET = { spring:112, damping:9, amplitude:.64, radius:1.12 }
+export const NET = { spring:112, damping:9, amplitude:.72, radius:1.2 }
 export const OUTFIELD = ['Cánh','Hậu vệ','Tiền đạo']
 export const fieldName = (slot:number) => ['Trúc Bạch','Ba Đình','Hồ Tây'][slot%3]!
 
