@@ -1,6 +1,6 @@
 import { expect,it } from 'vitest'
 import { keyboard } from '../client/src/controls.ts'
-import { neutral,practice,stepPractice,stepSquads, type Controls } from '../shared/training.ts'
+import { neutral,passPreview,practice,stepPractice,stepSquads, type Controls } from '../shared/training.ts'
 import { distance,stepBall, END, MOUTH, pitch } from '../shared/physics.ts'
 import { ASSIST } from '../shared/tuning.ts'
 import { powerBarEval, trajectory } from '../shared/shots.ts'
@@ -200,4 +200,30 @@ it('TC-B-14 practice, match and PowerShot use their configured weights',()=>{
     const len=Math.hypot(8,2)
     expect(s.ball.vz/s.ball.vx).toBeCloseTo((2/len*cfg.pass)/(1-cfg.pass+8/len*cfg.pass),9)
   }
+})
+it('previews the aimed pass target before pressing pass and respects ASSIST.enabled',()=>{
+  const s=setup()
+  const pad=keyboard(s,false,()=>{},false)
+  expect(passPreview(s,2,pad.aim(),true)).toMatchObject({slot:0,blocked:false})
+  Object.assign(s.players[1]!,{x:1,z:-7})
+  pad.down('ArrowLeft')
+  expect(passPreview(s,2,pad.aim(),true)).toMatchObject({slot:1,blocked:false})
+  Object.assign(s.players[4]!,{x:1,z:-3.5})
+  expect(passPreview(s,2,pad.aim(),true)).toMatchObject({slot:1,blocked:true})
+  pad.up('ArrowLeft')
+  s.players[2]!.barState='charging'
+  expect(passPreview(s,2,pad.aim(),true)).toBeUndefined()
+  s.players[2]!.barState='idle'
+  s.kickoffLocked=true
+  expect(passPreview(s,2,pad.aim(),true)).toBeUndefined()
+  s.kickoffLocked=false
+  s.dribbler=3
+  expect(passPreview(s,2,pad.aim(),true)).toBeUndefined()
+  s.dribbler=-1
+  try {
+    ASSIST.enabled=false
+    expect(passPreview(s,2,pad.aim(),true)).toBeUndefined()
+    expect(shot(1).assist).toBeUndefined()
+    expect(pass(s)).toBeUndefined()
+  } finally {ASSIST.enabled=true}
 })

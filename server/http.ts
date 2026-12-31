@@ -9,7 +9,7 @@ import { attachNetwork, isHost } from './network.ts'
 
 const mime: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript',
-  '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff',
+  '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff',
   '.glb': 'model/gltf-binary', '.wasm': 'application/wasm', '.json': 'application/json',
 }
 
@@ -76,6 +76,8 @@ export async function createApp(options: { dev: boolean; skipBlender: boolean; f
   }
   const server = createServer()
   const site: RequestListener = options.dev ? await devSite(server) : await staticSite()
+  const loadPair = async () => (await import('../scripts/build-dribble.ts')).readDribblePair('assets/cache/dribble')
+  let pair: ReturnType<typeof loadPair> | undefined
   server.on('request', (req, res) => {
     const path = req.url?.split('?')[0]
     if (path === '/admin' || path === '/api/blender' || path === '/api/lan') {
@@ -96,6 +98,23 @@ export async function createApp(options: { dev: boolean; skipBlender: boolean; f
       return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(report))
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return res.writeHead(405).end()
+    if (path === '/lab' || path?.startsWith('/lab/')) {
+      res.setHeader('Cache-Control', 'no-store')
+      if (!options.dev || (req.url !== '/lab/player.glb' && req.url !== '/lab/motion.json')) {
+        return res.writeHead(404).end()
+      }
+      // Cache the whole generation, including concurrent requests. A failed lock can be retried.
+      const file = req.url
+      pair ??= loadPair()
+      void pair.then(({ glb, motion }) => {
+        res.writeHead(200, { 'Content-Type': mime[extname(file)]! }).end(file === '/lab/player.glb' ? glb : motion)
+      }, () => {
+        pair = undefined
+        res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8' })
+          .end('Bộ chuyển động chưa sẵn sàng. Hãy đợi xuất xong hoặc chạy npm run build:dribble.')
+      })
+      return
+    }
     const model = path && models.get(path)
     if (model) {
       // One manifest check covers the stadium and all three character files.

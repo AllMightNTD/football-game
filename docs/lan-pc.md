@@ -10,7 +10,7 @@
 
 - **Esc** mở cài đặt. Mặc định dùng mũi tên, E tăng tốc, D sút, S chuyền, W chọc khe, A chuyền bổng hoặc xoạc, C rê sát, Space tắc bóng và R dùng kỹ năng. Nhấn D nhanh để chạm nhanh, D lúc bóng bổng để volley. D + F là PowerShot, D + Z cứa lòng và D + X lốp bóng. Trong LAN mỗi người giữ một vị trí, S chỉ đổi người ở Tập tự do.
 - Trong **Tùy chỉnh phím**, chọn thao tác rồi nhấn phím thay thế. Chấp nhận A–Z, 0–9, mũi tên, Space và Shift. Bấm Esc để hủy thao tác gán. Để hoán đổi hai phím đang dùng, chuyển một thao tác sang phím trống trước. Mặc định khôi phục sơ đồ đang chọn. Hai sơ đồ lưu riêng trong IndexedDB theo địa chỉ máy chủ.
-- **Đồ họa 3D** có ba mức. Tự động giảm độ phân giải 3D khi khung hình chậm và nâng lại khi ổn định. Ưu tiên FPS bắt đầu ở 67%, tắt viền phụ và có thể hạ xuống 48%. Sắc nét giữ 100% độ phân giải mục tiêu. Văn bản, bảng tỉ số và lớp Canvas vẫn theo độ phân giải giao diện. Hiệu ứng khử răng cưa và độ phân giải cỏ được chọn khi vào sân, tải lại trang tập hoặc vào trận tiếp theo để nạp theo lựa chọn mới.
+- **Đồ họa 3D** có ba mức. Tự động bắt đầu ở 80%, giảm độ phân giải 3D khi khung hình chậm và nâng lại khi ổn định. Ưu tiên FPS bắt đầu ở 58%, tắt viền phụ và điều chỉnh trong khoảng 48–67%. Sắc nét giữ 100% độ phân giải mục tiêu. Mỗi mức có [giới hạn số điểm ảnh riêng](./training-performance.md). Văn bản và bảng tỉ số vẫn theo độ phân giải giao diện. Tải lại sân tập hoặc vào trận tiếp theo để áp dụng thay đổi về khử răng cưa và độ phân giải cỏ.
 - **F3** hoặc tùy chọn Hiệu năng bật bảng đo tại máy đang chơi. Đồ thị là thời gian dựng hình trung bình từng khoảng 0,25 giây. Cột cao biểu thị khung hình mất nhiều thời gian hơn. Xem [ảnh hai trình duyệt chia sẻ GPU phần mềm](../assets/previews/step10-lan.png). Hai máy trong cùng phòng có thể chọn mức đồ họa khác nhau.
 - Mở menu khi chơi LAN sẽ nhả lệnh điều khiển. Trận đấu vẫn chạy. Nếu mất kết nối, giữ trang mở để máy tự vào lại đúng vị trí trong thời gian giữ chỗ.
 - Trên màn hình cảm ứng có cần di chuyển, chạy, chuyền, sút, tắc bóng. Chạm vào thẻ kỹ năng hoặc PowerShot để kích hoạt. Bàn phím PC vẫn là cách điều khiển chính.
@@ -20,6 +20,8 @@
 | Chỉ số | Ý nghĩa |
 |---|---|
 | FPS, 3D, lượt vẽ | Tốc độ hiển thị, tỉ lệ độ phân giải 3D và số lệnh vẽ của WebGL trong khung gần nhất. |
+| Kích thước, khối, texture | Kích thước bộ đệm hình 3D theo pixel và số hình học, ảnh bề mặt WebGL đang quản lý. |
+| Bộ nhớ JS | Ước lượng vùng nhớ JavaScript nếu trình duyệt hỗ trợ. Số này không bao gồm toàn bộ bộ nhớ của tab, GPU hoặc hệ thống. |
 | Ping | Thời gian một gói thăm dò đi và về, cập nhật định kỳ. |
 | Dao động | Sai lệch đã làm mượt giữa khoảng cách thời gian nhận và khoảng cách theo nhịp mô phỏng. |
 | Đệm | Thời gian trễ để nội suy bóng và cầu thủ từ xa. Khởi đầu 75 ms, thích nghi trong 55–120 ms. |

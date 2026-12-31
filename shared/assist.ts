@@ -78,7 +78,7 @@ export function assistPass(s:Practice,index:number,kind:Pass,aim:Point,strength:
 // The aiming point is safe before the original signed bar error is applied.
 // Keep the accuracy RNG stream identical even when assistance is disabled.
 export function assistShot(s:Practice,p:Player,a:Swing,local:boolean) {
-  if(s.kickoffLocked || s.setPiece || !a.controlled ||
+  if(!ASSIST.enabled || s.kickoffLocked || s.setPiece || !a.controlled ||
      ['volley','long','chip','whiff','blocked'].includes(a.kind)) return
   const cfg=local?ASSIST.practice:ASSIST.match
   const curl=a.kind==='curl'

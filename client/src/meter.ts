@@ -9,7 +9,8 @@ export function meter(root:HTMLElement,lan?:LanSession) {
   const samples:number[]=[]
   let elapsed=0,frames=0
   const ms=(n?:number)=>n===undefined?'—':Math.round(n)+' ms'
-  return (delta:number,percent:number,calls:number)=>{
+  const canvas=root.querySelector<HTMLCanvasElement>('#world')!
+  return (delta:number,percent:number,calls:number,memory:{geometries:number;textures:number})=>{
     if (display.hidden || !delta || document.hidden) {elapsed=frames=0;return}
     elapsed+=delta
     frames++
@@ -20,7 +21,12 @@ export function meter(root:HTMLElement,lan?:LanSession) {
     elapsed=frames=0
     value.textContent=fps+' FPS'
     value.style.color=fps>=50?'#76efbc':fps>=30?'#ffdb76':'#ff9b86'
-    info.textContent='3D '+percent+'% · '+calls+' lượt vẽ'+(lan?'\nDao động '+ms(lan.timing.jitter)+'\nĐệm '+ms(lan.timing.delay)+' · Xác nhận '+ms(lan.ackMs):'')
+    // Chromium exposes an estimate of the JS heap, excluding native/GPU memory.
+    const heap=(performance as Performance & {memory?:{usedJSHeapSize:number}}).memory?.usedJSHeapSize
+    info.textContent='3D '+percent+'% · '+calls+' lượt vẽ'+
+      '\n'+canvas.width+'×'+canvas.height+' · '+memory.geometries+' khối · '+memory.textures+' texture'+
+      (heap?'\nBộ nhớ JS ≈ '+Math.round(heap/1048576)+' MiB':'')+
+      (lan?'\nDao động '+ms(lan.timing.jitter)+'\nĐệm '+ms(lan.timing.delay)+' · Xác nhận '+ms(lan.ackMs):'')
     ctx.clearRect(0,0,180,36)
     ctx.fillStyle='#ffffff48'
     ctx.fillRect(0,26,180,1)

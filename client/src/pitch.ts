@@ -8,22 +8,32 @@ import { CAMERA, chaseAxis, damping, traceBall } from './camera.ts'
 import { skillFX } from './skillFX.ts'
 import { netMotion } from './net.ts'
 import {
-  BufferAttribute, DirectionalLight, HemisphereLight, InstancedMesh, MathUtils, Mesh, PerspectiveCamera, SkinnedMesh,
+  BufferAttribute, type BufferGeometry, DirectionalLight, HemisphereLight, InstancedMesh, MathUtils, Mesh, PerspectiveCamera, SkinnedMesh,
   OrthographicCamera, Scene, Vector3, WebGLRenderer, WebGLRenderTarget,
 } from 'three'
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { type CharacterCatalog, type ClipName } from '../../shared/character.ts'
-import { BALL, END, HZ, SIDE, clamp, speed } from '../../shared/physics.ts'
-import type { Practice } from '../../shared/training.ts'
+import { BALL, END, HZ, SIDE, clamp, speed, type Point } from '../../shared/physics.ts'
+import { passPreview, type Practice } from '../../shared/training.ts'
 import type { RoomState } from '../../shared/protocol.ts'
 import { kickFX } from './kickFX.ts'
 import { slidePose } from './rig.ts'
 import { celShade } from './toon.ts'
 import { football, rotateBall } from './ball.ts'
 import { createMotion } from './motion.ts'
-import { scenery, shadow } from './arena.ts'
+import { loadTurf, scenery, shadow } from './arena.ts'
+import { budget, pixelScales, renderQueue } from './renderBudget.ts'
+
+// Yield between upload/rig batches so the browser can paint the loading UI.
+function yieldToBrowser() {
+  return new Promise<void>(resolve=>{
+    const {port1,port2}=new MessageChannel()
+    port1.onmessage=()=>{port1.close();port2.close();resolve()}
+    port2.postMessage(0)
+  })
+}
 
 export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasElement, state: Practice, preset:Quality="auto") {
   const compact = matchMedia('(pointer: coarse)').matches
@@ -33,6 +43,7 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
   })
   if (!context) throw Error('Cần bật WebGL 2 để hiển thị sân 3D.')
   const renderer = new WebGLRenderer({ canvas, context })
+  const queue=renderQueue(context)
   renderer.info.autoReset=false
   const scene = new Scene()
   const wide = new OrthographicCamera(-1,1,1,-1,.1,160)
@@ -40,39 +51,46 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
   const sun = new DirectionalLight(0xffecd4,2.05)
   sun.position.set(-10,19,8)
   scene.add(sun, new HemisphereLight(0xfffbef,0xb5ceeb,1.58))
-  const decoder = new DRACOLoader().setDecoderPath('/draco/').setWorkerLimit(2)
-  const loader = new GLTFLoader().setDRACOLoader(decoder)
   const response = await fetch('/models/catalog.json')
   if (!response.ok) throw Error('Chưa có bộ mẫu cầu thủ. Kiểm tra Blender trên máy chủ.')
   const { models, animations }: CharacterCatalog = await response.json()
-  const [field, assets] = await Promise.all([
+  const decoder = new DRACOLoader().setDecoderPath('/draco/').setWorkerLimit(1)
+  const loader = new GLTFLoader().setDRACOLoader(decoder)
+  const [field, assets, turf] = await Promise.all([
     loadModel(loader,'hanoi',response.headers.get('X-Field-Hash')??''),
     Promise.all(models.map(m => loadModel(loader,m.role,m.sha256))),
+    loadTurf(!light && preset==='high'),
     document.fonts.load('900 24px "Be Vietnam Pro"'),
   ]).finally(() => decoder.dispose())
-  const stadium = scenery(field.scene,light)
+  const stadium = scenery(field.scene,turf)
   const goals=stadium.getObjectByName('Goals') as Mesh
   const threads=goals.geometry.getAttribute('position')
   if (!(threads instanceof BufferAttribute)) throw Error('Dữ liệu lưới không tương thích')
   const ripple=netMotion(threads,matchMedia('(prefers-reduced-motion: reduce)').matches)
   const backdrop = new Scene()
   backdrop.add(stadium,sun.clone(),new HemisphereLight(0xfffbef,0xb5ceeb,1.58))
+  renderer.initTexture(turf)
+  renderer.compile(backdrop,follow)
+  await yieldToBrowser()
   // Reuse the stadium whenever the camera settles, also in the close-up view.
-  const cache = new WebGLRenderTarget(1,1,{samples:light ? 0 : 2})
-  let cached = false, cachedView = ''
+  // Single-sample only. Multisampling the backdrop duplicates full-size
+  // colour and depth buffers even while the camera is moving.
+  const cache = new WebGLRenderTarget(1,1)
+  let cached = false, cachedView = '', still=0
   let focus = 1, zoom = 1, flight = 0
   function magnify(direction: number) {
     zoom = clamp(zoom * Math.exp(Math.sign(direction)*.105),CAMERA.zoomMin,CAMERA.zoomMax)
   }
   const resets:(()=>void)[]=[]
-  const squad = state.players.map((player,slot) => {
+  const skins=new Map<BufferGeometry,BufferGeometry>()
+  function preparePlayer(player:Practice['players'][number],slot:number) {
     const index = models.findIndex(m => m.role === player.role)
     const model = models[index]!, asset = assets[index]!
     const body = clone(asset.scene)
     const slide = slidePose(body)
     const layer=poseLayer(body)
     const motion = createMotion(body, asset.animations, animations)
-    celShade(body,model.outfit.shirtColor,player.team,slot===0 || slot===3)
+    celShade(body,model.outfit.shirtColor,player.team,slot===0 || slot===3,skins)
     const contact = shadow(1.55,1.01)
     const cast = shadow(2.25,1.27)
     cast.rotation.y = .64
@@ -121,7 +139,13 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
       contact.position.set(p.x,.025,p.z)
       cast.position.set(p.x+.43,.02,p.z-.32)
     }
-  })
+  }
+  const squad:ReturnType<typeof preparePlayer>[]=[]
+  for(const [slot,player] of state.players.entries()) {
+    squad.push(preparePlayer(player,slot))
+    if (slot%2===1) await yieldToBrowser()
+  }
+  skins.clear()
   const ball = football(), contact = shadow(.82,.64)
   ball.scale.setScalar(BALL)
   scene.add(ball,contact)
@@ -135,29 +159,33 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
   const labels=state.players.map(()=>({x:0,y:0,w:0}))
   const outlines:SkinnedMesh[]=[]
   scene.traverse(o=>{ if (o instanceof SkinnedMesh && o.parent instanceof SkinnedMesh) outlines.push(o) })
-  let quality = preset==='fast'?.67:1, elapsed = 0, frames = 0, stable = 0
+  let quality = budget[preset].start, elapsed = 0, frames = 0, stable = 0
+  let warmup=.3
   function updateQuality() {
     for (const line of outlines) line.visible=quality>.55 && preset!=='fast'
     resize()
   }
   function setPreset(next:Quality) {
     preset=next
-    quality=next==='fast'?.67:1
+    quality=budget[next].start
     elapsed=frames=stable=0
     updateQuality()
   }
   function adapt(dt:number) {
     // Ignore intentional frame limits, tab changes and the initial shader compilation.
     if (preset==='high' || !dt || document.hidden) { elapsed = frames = stable = 0; return }
+    if (warmup>0) { warmup-=dt; return }
     elapsed += dt
     frames++
-    if (elapsed<(quality===1?.6:.95) || frames<5) return
+    if (elapsed<.9 || frames<5) return
     const fps = frames/elapsed
     const before = quality
     stable = fps>55 ? stable+1 : 0
     if (fps<23) quality=Math.max(.48,quality-.27)
     else if (fps<48) quality = Math.max(Math.min(quality,.7),quality-(fps<33 ? .22 : .12))
-    else if (stable>=4) { quality = Math.min(preset==='fast'?.67:1,quality+.15); stable=0 }
+    else if (stable>=6) { quality = Math.min(budget[preset].max,quality+.1); stable=0 }
+    // Snap to whole percentages so 99.999... and 100 do not resize the same surface twice.
+    quality = Math.round(quality*100)/100
     frames = elapsed = 0
     if (quality!==before) {
       // Keep the base skin and HUD. Skip the extra contour draw on slow GPUs.
@@ -167,17 +195,21 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
   function resize() {
     width = Math.max(1, canvas.clientWidth)
     height = Math.max(1, canvas.clientHeight)
-    const scale = Math.min(devicePixelRatio,compact ? 1.25 : 1.65,Math.sqrt(3_600_000/(width*height)))
-    // Only the 3D drawing buffer changes resolution. HUD text and effects stay sharp.
-    renderer.setPixelRatio(scale*quality)
-    renderer.setSize(width,height,false)
+    const scale=pixelScales(width,height,devicePixelRatio,compact,preset,quality)
+    // Updating pixelRatio and size separately used to resize the GPU twice.
+    renderer.setDrawingBufferSize(width,height,scale.scene)
+    scene.background=null
+    cache.setSize(1,1)
+    still=0
     cached = false
-    cache.samples = !light && quality===1 ? 2 : 0
-    overlay.width = width * scale
-    overlay.height = height * scale
-    ctx.setTransform(scale,0,0,scale,0,0)
+    const w=Math.floor(width*scale.hud),h=Math.floor(height*scale.hud)
+    if(overlay.width!==w) overlay.width=w
+    if(overlay.height!==h) overlay.height=h
+    ctx.setTransform(scale.hud,0,0,scale.hud,0,0)
   }
   updateQuality()
+  renderer.compile(scene,follow)
+  await yieldToBrowser()
   // A seek may jump out of a swing or a goal. No trails, pose blending or net
   // oscillation from the previous time should carry over to the new position.
   function resetEffects() {
@@ -188,7 +220,7 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
     if (state.impact && state.pause) ripple(state.impact,Math.max(0,2-state.pause/HZ),ball.position)
     cached=false
   }
-  function render(dt: number, close: boolean, room?: {players:Pick<RoomState['players'][number],'slot'|'name'|'online'>[]},followBall=false) {
+  function render(dt: number, close: boolean, room?: {players:Pick<RoomState['players'][number],'slot'|'name'|'online'>[]},followBall=false,passAim?:Point) {
     renderer.info.reset()
     if (width !== canvas.clientWidth || height !== canvas.clientHeight) resize()
     const p = state.players[state.selected]!
@@ -240,8 +272,9 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
     contact.position.set(ball.position.x,.024,b.z)
     contact.scale.set(.82+airborne*.14,1,.64+airborne*.13)
     const current = [close,positionX.toFixed(3),positionZ.toFixed(3),span.toFixed(3),camera.position.y.toFixed(3)].join('/')
-    // Draw directly while panning. Only resolve an extra multisampled texture once still.
-    if (changing || cachedView !== current) {
+    // Brief pauses during camera movement don't warrant a full-size target.
+    still=changing || cachedView!==current ? 0 : still+1
+    if (still<5) {
       cached = false
       cachedView = current
       scene.background = null
@@ -258,6 +291,7 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
       cached = true
     }
     renderer.render(scene,camera)
+    queue.submitted()
     renderer.autoClear = true
 
     ctx.clearRect(0,0,width,height)
@@ -308,15 +342,20 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
       ctx.restore()
     }
     const receiver=kick?.receiver
-    if (ASSIST.marker && receiver && kick.team===p.team && state.ticks<=receiver.until) {
-      const mate=state.players[receiver.slot]!
+    const active=ASSIST.enabled && ASSIST.marker && receiver && kick.team===p.team && state.ticks<=receiver.until ? receiver : undefined
+    const preview=!active && passAim ? passPreview(state,state.selected,passAim,!room) : undefined
+    const target=active ?? preview
+    if (target) {
+      const mate=state.players[target.slot]!
       const at=project(mate.x,.02,mate.z)
       ctx.save()
-      ctx.strokeStyle=ctx.shadowColor=receiver.blocked?'#ff6939':'#54ffda'
-      ctx.shadowBlur=6
-      ctx.lineWidth=3
+      ctx.strokeStyle=ctx.shadowColor=target.blocked?'#ff6939':'#54ffda'
+      ctx.shadowBlur=active?6:4
+      ctx.lineWidth=active?3:2.5
+      if (!active) ctx.setLineDash([7,5])
+      const k=active?1.22:1.16
       ctx.beginPath()
-      ctx.ellipse(at.x,at.y,r*1.22,r*sine*1.22,0,0,2*Math.PI)
+      ctx.ellipse(at.x,at.y,r*k,r*sine*k,0,0,2*Math.PI)
       ctx.stroke()
       ctx.restore()
     }
@@ -439,22 +478,30 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
     }
   }
   function dispose() {
+    queue.dispose()
     cache.dispose()
     scene.add(stadium)
+    const released=new Set<object>()
+    function release(resource?:{dispose():void}) {
+      if(!resource || released.has(resource)) return
+      released.add(resource)
+      resource.dispose()
+    }
     scene.traverse(object => {
       if (!(object instanceof Mesh)) return
-      object.geometry.dispose()
+      release(object.geometry)
       for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
-        material.map?.dispose()
-        material.dispose()
+        release(material.map)
+        release(material)
       }
-      if (object instanceof SkinnedMesh) object.skeleton.dispose()
-      if (object instanceof InstancedMesh) object.dispose()
+      if (object instanceof SkinnedMesh) release(object.skeleton)
+      if (object instanceof InstancedMesh) release(object)
     })
     renderer.dispose()
     renderer.forceContextLoss()
   }
-  return { render, resetEffects, models, dispose, magnify, adapt, setPreset,
+  return { render, resetEffects, models, dispose, magnify, adapt, setPreset, canRender:queue.ready,
+    memory:renderer.info.memory,
     get percent(){return Math.round(quality*100)},
     get calls(){return renderer.info.render.calls} }
 }

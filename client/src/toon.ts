@@ -11,7 +11,7 @@ function outlineNormals(geometry: BufferGeometry) {
   const sums = new Map<string,Vector3>(), vectors: Vector3[] = []
   const v = new Vector3()
   for (let i=0;i<pos.count;i++) {
-    const key = [pos.getX(i),pos.getY(i),pos.getZ(i)].map(x => Math.round(x*8000)).join(',')
+    const key = Math.round(pos.getX(i)*8000)+','+Math.round(pos.getY(i)*8000)+','+Math.round(pos.getZ(i)*8000)
     const sum = sums.get(key) ?? new Vector3()
     sums.set(key,sum.add(v.fromBufferAttribute(n,i)))
     vectors.push(sum)
@@ -27,12 +27,14 @@ const vertexShader = `
   attribute vec3 outline;
   varying vec3 N;
   #ifdef KIT
-    attribute vec3 kit;
+    attribute vec4 kit;
+    uniform vec3 shirtColor;
+    uniform vec3 inkColor;
     varying vec3 dye;
   #endif
   void main() {
     #ifdef KIT
-      dye = kit;
+      dye = kit.w == 1. ? shirtColor : (kit.w == 2. ? inkColor : kit.rgb);
     #endif
     vec3 transformed = position;
     #ifdef PEN
@@ -71,15 +73,17 @@ const fragmentShader = `
   }
 `
 
-export function celShade(body: Object3D, shirt?: string, team?: number, wing=false) {
+export function celShade(body:Object3D,shirt?:string,team?:number,wing=false,skins?:Map<BufferGeometry,BufferGeometry>) {
   const pen = new ShaderMaterial({
     side: BackSide, defines: { PEN: 1 }, vertexShader,
     fragmentShader: 'void main() { gl_FragColor = vec4(.039,.051,.119,1.); }',
   })
   const parts: SkinnedMesh[] = []
   body.traverse(obj => { if (obj instanceof SkinnedMesh) parts.push(obj) })
-  const colour=(m:MeshStandardMaterial)=>shirt===m.name ? new Color(team ? 0x1976ff : 0xff3329)
-    : wing && m.name==='ink' ? new Color(0x704135) : m.color
+  const shirtColor=new Color(team ? 0x1976ff : 0xff3329)
+  const ink=parts.find(m=>m.material instanceof MeshStandardMaterial && m.material.name==='ink')
+  const inkColor=wing?new Color(0x704135):(ink?.material as MeshStandardMaterial|undefined)?.color??new Color(0)
+  const colour=(m:MeshStandardMaterial)=>shirt===m.name ? shirtColor : wing && m.name==='ink' ? inkColor : m.color
   const first=parts[0]
   // The Blender exports split a single skin into 5–6 solid materials. A colour
   // attribute lets the match draw one skin and one ink pass per player.
@@ -88,16 +92,26 @@ export function celShade(body: Object3D, shirt?: string, team?: number, wing=fal
     m.matrix.equals(first.matrix) && m.bindMatrix.equals(first.bindMatrix) &&
     m.skeleton.bones.length===first.skeleton.bones.length &&
     m.skeleton.bones.every((bone,i)=>bone===first.skeleton.bones[i]))) {
-    const pieces=parts.map(m=>{
-      outlineNormals(m.geometry)
-      const g=m.geometry.clone()
-      const c=colour(m.material as MeshStandardMaterial)
-      const rgb=new Float32Array(g.getAttribute('position').count*3)
-      for (let i=0;i<rgb.length;i+=3) c.toArray(rgb,i)
-      g.setAttribute('kit',new Float32BufferAttribute(rgb,3))
-      return g
-    })
-    const joined=mergeGeometries(pieces)
+    // SkeletonUtils clones share source geometry. Merge and upload once per
+    // role, retaining separate bones and colour uniforms for every player.
+    let joined=skins?.get(first.geometry)
+    if (!joined) {
+      for(const part of parts) outlineNormals(part.geometry)
+      joined=mergeGeometries(parts.map(m=>m.geometry))??undefined
+      if (joined) {
+        const kit=new Float32BufferAttribute(new Float32Array(joined.getAttribute('position').count*4),4)
+        let index=0
+        for(const part of parts) {
+          const mat=part.material as MeshStandardMaterial
+          const code=mat.name===shirt?1:mat.name==='ink'?2:0
+          const {r,g,b}=mat.color
+          const count=part.geometry.getAttribute('position').count
+          for(let i=0;i<count;i++) kit.setXYZW(index++,r,g,b,code)
+        }
+        joined.setAttribute('kit',kit)
+        skins?.set(first.geometry,joined)
+      }
+    }
     if (joined) {
       first.geometry=joined
       for (const m of parts.splice(1)) m.removeFromParent()
@@ -108,7 +122,8 @@ export function celShade(body: Object3D, shirt?: string, team?: number, wing=fal
     if (!(original instanceof MeshStandardMaterial)) continue
     const dye=colour(original)
     mesh.material = new ShaderMaterial({ vertexShader, fragmentShader,
-      defines:mesh.geometry.hasAttribute('kit')?{KIT:1}:{},uniforms: { dye: { value:dye } } })
+      defines:mesh.geometry.hasAttribute('kit')?{KIT:1}:{},
+      uniforms:{dye:{value:dye},shirtColor:{value:shirtColor},inkColor:{value:inkColor}} })
     mesh.frustumCulled = false
     outlineNormals(mesh.geometry)
     const ink = new SkinnedMesh(mesh.geometry,pen)

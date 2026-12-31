@@ -85,7 +85,15 @@ export class Recorder {
       gaps:this.entries.filter(e=>e.gap).length,
       goals:this.entries.flatMap(e=>e.goal===undefined?[]:[{at:e.at-start,team:e.goal}])}
     const header=JSON.stringify({times,cuts})
-    return {info,body:this.ready ? new Blob([header,'\n',this.entries.map(e=>e.packet).join('\n')]) : undefined}
+    // Write short blocks instead of duplicating the entire match in a single
+    // temporary string. Preserve the version 1 format and all 20 Hz samples.
+    if(!this.ready) return {info,body:undefined}
+    const parts:BlobPart[]=[header]
+    for(let i=0;i<this.entries.length;i+=100) {
+      const lines=this.entries.slice(i,i+100).map(e=>e.packet)
+      parts.push(new Blob(['\n',lines.join('\n')]))
+    }
+    return {info,body:new Blob(parts)}
   }
 }
 
