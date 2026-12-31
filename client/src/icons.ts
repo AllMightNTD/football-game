@@ -1,4 +1,6 @@
 const paths = {
+  history: '<path d="M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l4 2"/>',
+  save: '<path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/>',
   zoom: '<circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M7 10h6m-3-3v6"/>',
   wider: '<circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M7 10h6"/>',
   swap: '<path d="M3 7h17l-4-4M21 17H4l4 4"/>',

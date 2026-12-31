@@ -47,9 +47,9 @@ export function skillHud(root:HTMLElement,state:Practice,audio:boolean) {
       layer.animate(['translateX(-3px) scale(1.012)','translate(3px,2px) scale(1.01)','translateX(-2px) scale(1.006)','none'].map(transform=>({transform})),{duration:165})
     }
   }
-  function draw(wasd:boolean,progress:number) {
+  function draw(shortcut:string,progress:number) {
     const p=state.players[state.selected]!, cfg=skills[p.skill]
-    const title=(wasd?'Y':'R')+' · '+cfg.name
+    const title=shortcut+' · '+cfg.name
     if (label.textContent!==title) {
       label.textContent=title
       box.title=cfg.hint

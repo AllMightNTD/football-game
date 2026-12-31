@@ -80,5 +80,11 @@ export function poseLayer(body:Object3D) {
     },ready)
     return -ready*(low?.095:hands?.005:.035)
   }
-  return {clear,sample}
+  function reset() {
+    clear()
+    last=before=undefined
+    previousKind=undefined
+    weight=ready=0
+  }
+  return {clear,sample,reset}
 }

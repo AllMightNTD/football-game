@@ -1,3 +1,8 @@
+import { Recorder } from './recording.ts'
+import { saveMatch } from './archive.ts'
+import { openLibrary } from './library.ts'
+import { meter } from './meter.ts'
+import { keyEditor,type Quality } from './preferences.ts'
 import { options, skillHud } from './skillHud.ts'
 import { enableEffects } from './hud.ts'
 import { skills, type Skill } from '../../shared/skills.ts'
@@ -10,7 +15,7 @@ import { pitchView } from './pitch.ts'
 import { POWER, fieldName, type Difficulty } from '../../shared/tuning.ts'
 import { keyboard } from './controls.ts'
 import { periods, timeText } from './periods.ts'
-import { practiceSkill, readProfile, wasdSetting } from './profile.ts'
+import { practiceSkill, readGameOptions, saveGameOptions, readProfile, wasdSetting } from './profile.ts'
 import type { LanSession } from './sync.ts'
 import './training.css'
 
@@ -38,6 +43,7 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
             : `<button id="pause" aria-label="Tạm dừng" title="Tạm dừng (Esc)">${icon('pause')}</button>`}
         </div>
         <div id="goal" role="status" hidden></div>
+        <aside id="performance" hidden aria-label="Hiệu năng trận đấu"><div><strong></strong><canvas width="180" height="36"></canvas></div><span></span></aside>
         <div id="network-notice" role="status" hidden></div>
         <div id="abilities">
           <div id="skills"><canvas width="64" height="64"></canvas><strong></strong><span></span><i></i></div>
@@ -54,19 +60,27 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
         <div class="touch-pad">
           <div id="stick" aria-label="Cần di chuyển"><i></i></div>
           <button id="switch" aria-label="Đổi người">${icon('swap')}</button>
+          <button id="tackle">Tắc</button>
           <button id="fast">Chạy</button><button id="pass">Chuyền</button><button id="shoot">Sút</button>
         </div>
       </section>
       <dialog class="panel" aria-labelledby="pause-title">
+        <section class="play-panel">
         <h2 id="pause-title">${lan ? 'Phòng ' + lan.room.code : 'Tạm dừng'}</h2>
+        <div class="play-options">
         <div class="settings">
           <label for="scheme">Điều khiển</label>
-          <select id="scheme"><option value="classic">Mũi tên · E D S W A</option><option value="wasd">WASD · Shift Space X</option></select>
+          <select id="scheme"><option value="classic">Kiểu FO4 · Mũi tên</option><option value="wasd">Kiểu WASD</option></select>
+        </div>
+        <div class="settings"><label for="quality">Đồ họa 3D</label>
+          <select id="quality"><option value="auto">Tự động</option><option value="fast">Ưu tiên FPS</option><option value="high">Sắc nét</option></select>
         </div>
         <div class="settings"><label for="level">Thủ môn AI</label><select id="level"><option value="easy">Dễ</option><option value="normal">Vừa</option><option value="hard">Khó</option></select></div>
         <div class="settings"><label for="special-choice">Kỹ năng</label><select id="special-choice">${options}</select></div>
-        <small id="special-hint"></small>
-        <div class="key-list"></div>
+        </div>
+        <div class="perf-choice"><small id="special-hint"></small>
+          <label><input type="checkbox" id="show-performance"> Hiệu năng · F3</label></div>
+        <small id="storage-alert" hidden>Trình duyệt chặn lưu. Thiết lập chỉ có hiệu lực trong lần chơi này.</small>
         <small class="camera-tip">Cuộn chuột để chỉnh khoảng cách. Dùng nút kính lúp để xem toàn sân.</small>
         ${lan ? `
         <p>Trận LAN vẫn tiếp tục khi mở menu. Mỗi người điều khiển một cầu thủ. Giữ phím sút để lấy lực rồi thả.</p>
@@ -75,9 +89,23 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
           <button id="resume" class="primary">${icon('play')} Tiếp tục</button></div>
         <button id="end-match" class="text-button" hidden>Đưa cả phòng về sảnh chờ</button>` : `
         <p>Đội đỏ tấn công sang phải. Di chuyển để rê bóng. Giữ nút sút để tăng lực rồi thả để sút theo hướng nhìn.</p>
-        <p>Đấu với máy giữ cố định cầu thủ của bạn. Tập tự do cho phép đổi người. Nhấn B để đặt lại bóng hoặc bật Đấu với máy để chơi 3v3.</p>
+        <p>Đấu với máy giữ cố định cầu thủ của bạn. Tập tự do cho phép đổi người. Bấm <b id="reset-label">B</b> để đặt lại bóng hoặc <b id="juggle-label">L</b> để tập volley trong Tập tự do.</p>
+        <div class="practice-saves">
+          <button id="save-practice">${icon('save')} Lưu replay</button>
+          <button id="practice-history">${icon('history')} Lịch sử</button>
+        </div>
+        <small id="save-result" role="status"></small>
         <div class="row"><button id="again" class="secondary">Tập lại</button>
           <button id="resume" class="primary">${icon('play')} Tiếp tục</button></div>`}
+        </section>
+        <section class="key-panel">
+        <h3>Phím điều khiển</h3>
+        <details id="key-editor"><summary>Tùy chỉnh phím</summary>
+          <div class="edit-toolbar"><small id="key-status" role="status"></small><button id="key-reset">Mặc định</button></div>
+          <div id="key-grid"></div>
+        </details>
+        <div class="key-list"></div>
+        </section>
       </dialog>
     </main>`
   const get = <T extends HTMLElement = HTMLElement>(selector: string) => root.querySelector<T>(selector)!
@@ -85,7 +113,7 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
   const signal = lan?.abort.signal
   const leave = () => lan?.send({type:'leave'})
   try {
-    const profile=await readProfile()
+    const [profile,settings]=await Promise.all([readProfile(),readGameOptions()])
     const state = lan?.state ?? practice(profile.role)
     if (!lan) state.seed=Math.floor(Math.random()*0x7fffffff)
     const picker=get<HTMLSelectElement>('#special-choice')
@@ -109,30 +137,69 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
     level.disabled=!!lan
     level.value=lan?.room.difficulty ?? state.difficulty
     level.onchange=()=>state.difficulty=level.value as Difficulty
-    const view = await pitchView(get('#world'),get('#markers'),state)
+    const view = await pitchView(get('#world'),get('#markers'),state,settings.quality)
     if (signal?.aborted) { view.dispose(); return }
     const game = get('#game')
     const updatePeriod = lan && periods(game,lan)
     let wasd = await wasdSetting()
     if (signal?.aborted) { view.dispose(); return }
-    let controls = keyboard(state,!!lan,reset,wasd)
+    const layout=()=>settings[wasd?'wasd':'classic']
+    const createControls=()=>keyboard(state,!!lan,reset,wasd,layout())
+    let controls=createControls()
     let help = controls.help()
     let attacking = true
     function hints() {
+      scheme.options[0]!.text='Kiểu FO4 · '+(settings.classic.left==='ArrowLeft' && settings.classic.right==='ArrowRight' && settings.classic.up==='ArrowUp' && settings.classic.down==='ArrowDown'?'Mũi tên':'Tùy chỉnh')
       help = controls.help()
       get('.bindings').innerHTML = attacking ? help.bar : help.defense
       get('.key-list').innerHTML = help.detail
+      if (!lan) {
+        get('#reset-label').textContent=controls.label('reset')
+        get('#juggle-label').textContent=controls.label('juggle')
+      }
+      get('#reset-ball').title='Đặt lại bóng ('+controls.label('reset')+')'
     }
-    hints()
     const scheme = get<HTMLSelectElement>('#scheme')
+    hints()
     scheme.value = wasd ? 'wasd' : 'classic'
+    const dialog = get<HTMLDialogElement>('dialog')
+    async function saveOptions() {
+      get('#storage-alert').hidden=await saveGameOptions(settings)
+    }
+    const edit=keyEditor(dialog,signal,next=>{
+      settings[wasd?'wasd':'classic']=next
+      rebuild()
+      void saveOptions()
+    })
+    function rebuild() {
+      controls.clear()
+      controls=createControls()
+      edit(layout(),wasd)
+      hints()
+    }
+    edit(layout(),wasd)
     scheme.onchange = () => {
       wasd = scheme.value === 'wasd'
-      controls = keyboard(state,!!lan,reset,wasd)
-      hints()
+      rebuild()
       void wasdSetting(wasd)
     }
-    const dialog = get<HTMLDialogElement>('dialog')
+    const quality=get<HTMLSelectElement>('#quality')
+    quality.value=settings.quality
+    quality.onchange=()=>{
+      settings.quality=quality.value as Quality
+      view.setPreset(settings.quality)
+      void saveOptions()
+    }
+    const showStats=get<HTMLInputElement>('#show-performance')
+    const stats=meter(root,lan)
+    const panel=get('#performance')
+    showStats.checked=settings.stats
+    panel.hidden=!settings.stats
+    showStats.onchange=()=>{
+      settings.stats=showStats.checked
+      panel.hidden=!settings.stats
+      void saveOptions()
+    }
     const stick = get('#stick')
     const pad = get('#stick i')
     const bots = get('#bots')
@@ -211,7 +278,7 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
       }
       const p = state.players[state.selected]!
       const near = inReach(p,state.ball) && state.heldBy<0
-      const tag=(wasd?'Space + P':'D + F')+' · PowerShot'
+      const tag=controls.label('shoot')+' + '+controls.label('power')+' · PowerShot'
       if (skillName.textContent!==tag) skillName.textContent=tag
       const available=near && !state.pause && !p.recovery && !p.swing && !state.loose && (state.ball.y??0)<.42 &&
         (state.dribbler===state.selected || (state.dribbler<0 && Math.hypot(state.ball.vx,state.ball.vz)<10))
@@ -219,7 +286,7 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
       const text=winding?'Lấy đà':state.setPiece?'Bóng chết':p.reload?(p.reload/HZ).toFixed(1)+' s':available?'Sẵn sàng':'Cần bóng'
       if (powerStatus.textContent!==text) powerStatus.textContent=text
       const progress=winding ? 1-p.windup/(POWER.windup*HZ) : 1-p.reload/(POWER.cooldown*HZ)
-      abilities.draw(wasd,progress)
+      abilities.draw(controls.label('skill'),progress)
       bar.style.transform='scaleX('+progress+')'
       skill.classList.toggle('winding',!!winding)
       const holder=state.players[state.heldBy]
@@ -229,7 +296,7 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
       const taker=play && (lan?.room.players.find(member=>member.slot===play.taker)?.name ?? 'Máy')
       const fixed=play && ['penalty','ten'].includes(play.kind)
       const notice=play ? calls[play.kind]+' · '+(play.team?'Xanh':'Đỏ')+
-        (play.taker===state.selected ? ' · Bạn đá · '+(fixed ? wasd?'Space':'D' : wasd?'X / Space':'S / D') : ' · '+taker)+
+        (play.taker===state.selected ? ' · Bạn đá · '+(fixed ? controls.label('shoot') : controls.label('pass')+' / '+controls.label('shoot')) : ' · '+taker)+
         ' · '+Math.max(0,Math.ceil((play.kind==='penalty'?10:4)-play.time/HZ))+' s' : holder ? 'Thủ môn '+(holder.team?'Xanh':'Đỏ')+' giữ bóng · '+Math.ceil(4-holder.keeper!.timer/HZ)+' s' : ''
       if (call.textContent!==notice) {call.textContent=notice;call.hidden=!notice}
       current.classList.toggle('ready',available && !state.setPiece)
@@ -255,17 +322,24 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
         clearInput()
       } else if (!goal.hidden && !celebrating) goal.hidden = true
     }
+    let recording=lan ? undefined : new Recorder()
     const advance = fixedClock(() => {
       const input = controls.sample(x,z)
       if (lan) lan.command(input)
-      else stepPractice(state,input)
+      else {
+        stepPractice(state,input)
+        recording!.practice(state)
+      }
     })
     let accepting = true
     let lastInput = performance.now()
     function networkInput() {
       const now = performance.now()
-      const blocked = lan && !lan.running
-      if (blocked && accepting) clearInput()
+      const blocked = lan && (!lan.running || dialog.open || document.hidden)
+      if (blocked && accepting) {
+        clearInput()
+        if (lan.running) lan.command(controls.sample(0,0))
+      }
       if (!blocked && accepting) advance(Math.min(.1,(now-lastInput)/1000))
       accepting = !blocked
       lastInput = now
@@ -280,19 +354,29 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
         frame = requestAnimationFrame(loop)
         return
       }
-      const dt = previous ? Math.min(.2,(now-previous)/1000) : 0
+      const delta=previous ? Math.max(0,(now-previous)/1000) : 0
+      const dt = Math.min(.2,delta)
       previous = now
       if (!lan) advance(dt)
       view.adapt(blocked || dialog.open ? 0 : dt)
       lan?.sample(dt,now)
       draw(dt)
+      stats(blocked || dialog.open ? 0 : delta,view.percent,view.calls)
       frame = requestAnimationFrame(loop)
     }
     function pause() {
       if (dialog.open || lan?.clock.phase === 'result') return
       if (!lan) cancelAnimationFrame(frame)
       clearInput()
+      if (lan?.running) {
+        lan.command(controls.sample(0,0))
+        accepting=false
+      }
       if (!lan) picker.disabled=state.players.slice(0,3).some(p=>p.rest>0)
+      if (recording) {
+        get<HTMLButtonElement>('#save-practice').disabled=!recording.ready
+        get('#save-result').textContent=recording.ready?'Lưu tối đa 6 phút gần nhất.':'Hãy chơi một lúc trước khi lưu.'
+      }
       dialog.showModal()
     }
     function resume() {
@@ -303,6 +387,7 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
     }
     function reset() {
       clearInput()
+      recording?.discontinuity()
       restart(state)
       state.fouls=[0,0]
       for (const p of state.players) p.rest=p.reload=0
@@ -327,12 +412,29 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
       document.addEventListener('fullscreenchange',() => {
         full.innerHTML = icon(document.fullscreenElement ? 'exit' : 'full')
       }, {signal})
-    } else get('#again').onclick = () => {
-      state.score = [0,0]
-      state.ticks = 0
-      red.textContent = blue.textContent = '0'
-      reset()
-      resume()
+    } else {
+      get('#practice-history').onclick=openLibrary
+      get('#save-practice').onclick=async()=>{
+        const id='practice-'+Date.now()+'-'+Math.random().toString(36).slice(2)
+        const model=view.models.find(m=>m.role===state.players[2]!.role)
+        const name=profile.custom?profile.name:model?.team.displayName??profile.name
+        const saved=recording!.finish({id,slot:2,names:['','',name,'','','']})
+        if (!saved?.body) return
+        const button=get<HTMLButtonElement>('#save-practice')
+        button.disabled=true
+        const label=get('#save-result')
+        label.textContent='Đang lưu…'
+        const ok=await saveMatch(saved)
+        label.textContent=ok?'Đã lưu vào Lịch sử.':'Chỉ lưu tạm đến khi đóng hoặc tải lại trang.'
+      }
+      get('#again').onclick = () => {
+        recording=new Recorder()
+        state.score = [0,0]
+        state.ticks = 0
+        red.textContent = blue.textContent = '0'
+        reset()
+        resume()
+      }
     }
     window.addEventListener('wheel',e => {
       if (e.ctrlKey || dialog.open || lan?.clock.phase==='result') return
@@ -355,9 +457,11 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
     }
     if (!lan) get('#reset-ball').onclick = reset
     function down(code: string) {
-      if (state.pause || dialog.open || (lan && !lan.running)) return
+      if (dialog.open || (lan && !lan.running)) return
+      // Free practice can restart even during the two-second goal celebration.
+      if (state.pause && (lan || controls.key(code)!=='reset')) return
       if (profile.audio) enableEffects()
-      if (code===(wasd?'KeyY':'KeyR')) abilities.attempt()
+      if (controls.key(code)==='skill') abilities.attempt()
       controls.down(code)
     }
     function up(code: string, cancel = false) {
@@ -366,6 +470,11 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
     window.addEventListener('keydown',e => {
       if (dialog.open || e.altKey || e.metaKey || e.ctrlKey) return
       if (e.code === 'Escape') { e.preventDefault(); if (!e.repeat) pause(); return }
+      if (e.code==='F3') {
+        e.preventDefault()
+        if (!e.repeat) showStats.click()
+        return
+      }
       if (!controls.codes.has(e.code)) return
       e.preventDefault()
       if (!e.repeat) down(e.code)
@@ -394,7 +503,18 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
     }
     stick.onpointermove = drag
     stick.onlostpointercapture = releaseStick
-    for (const [id,code] of [['fast','fast'],['shoot','shoot'],['pass','pass'],['switch','switch']] as const) {
+    if (matchMedia('(pointer:coarse) and (hover:none)').matches) {
+      get('#special').onpointerdown=e=>{
+        e.preventDefault()
+        down('skill'); up('skill')
+      }
+      get('#skills').onpointerdown=e=>{
+        e.preventDefault()
+        if (!inReach(state.players[state.selected]!,state.ball)) return
+        down('power'); down('shoot'); up('shoot',true); up('power')
+      }
+    }
+    for (const [id,code] of [['tackle','tackle'],['fast','fast'],['shoot','shoot'],['pass','pass'],['switch','switch']] as const) {
       const button = get('#'+id)
       button.onpointerdown = e => {
         e.preventDefault()

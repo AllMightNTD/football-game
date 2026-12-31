@@ -33,15 +33,21 @@ function turf(light: boolean) {
     }
     // Lay the blades in alternating directions, then add wear and a mown midfield emblem.
     const blades = light ? 85000 : 225000
+    // Bucket grass blades by colour to avoid hundreds of thousands of fills.
+    let groups=[new Path2D(),new Path2D()]
     for (let i=0; i<blades; i++) {
       const x = (random()*2-1)*END, y = (random()*2-1)*SIDE
       const dir = Math.floor(x/2.5)%2 ? 1 : -1
-      ctx.fillStyle = random() < .51 ? '#00281f26' : '#edffab35'
-      ctx.beginPath()
-      ctx.moveTo(x,y)
-      ctx.lineTo(x+.02,y)
-      ctx.lineTo(x+dir*random()*.069,y-random()*.109)
-      ctx.fill()
+      const path=groups[random()<.51 ? 0 : 1]!
+      path.moveTo(x,y)
+      path.lineTo(x+.02,y)
+      path.lineTo(x+dir*random()*.069,y-random()*.109)
+      path.closePath()
+      if (i%512===511 || i===blades-1) {
+        ctx.fillStyle='#00281f26';ctx.fill(groups[0]!)
+        ctx.fillStyle='#edffab35';ctx.fill(groups[1]!)
+        groups=[new Path2D(),new Path2D()]
+      }
     }
     for (let i=0; i<1650; i++) {
       ctx.fillStyle = '#bcff9d2b'
@@ -101,6 +107,7 @@ function turf(light: boolean) {
       ctx.restore()
     }
   })
+  map.anisotropy=light?1:2
   return new MeshLambertMaterial({ map })
 }
 

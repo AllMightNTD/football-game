@@ -1,3 +1,4 @@
+import { COMPACT_PROTOCOL, compactSnapshot } from '../shared/compact.ts'
 import { networkInterfaces } from 'node:os'
 import type { IncomingMessage, Server } from 'node:http'
 import { WebSocket, WebSocketServer } from 'ws'
@@ -49,8 +50,12 @@ export function attachNetwork(server: Server) {
   const pending = new Map<WebSocket,number>()
   // Every seat receives the same immutable snapshot. Serialize it just once per room.
   const encoded = new WeakMap<Snapshot,string>()
+  const compact = new WeakMap<Snapshot,string>()
+  let skipped=0, sent=0, bytes=0, steps=0
+  const stats=()=>({ ...rooms.counts(),clients:wss.clients.size,skipped,sent,bytes,steps,
+    now:performance.now(),simulationHz:HZ })
   // Schedule against a monotonic deadline. A constant 16 ms timer would run at 62.5 Hz.
-  const advance = ticker(performance.now(),()=>rooms.tick())
+  const advance = ticker(performance.now(),()=>{ rooms.tick(); steps++ })
   function simulate() {
     const deadline = advance(performance.now())
     const delay = deadline-performance.now()
@@ -74,17 +79,21 @@ export function attachNetwork(server: Server) {
   server.on('close', () => { clearInterval(timer); clearTimeout(loop); clearImmediate(immediate) })
 
   wss.on('connection', (ws, req) => {
+    const short=ws.protocol===COMPACT_PROTOCOL
+    const cache=short ? compact : encoded
     const peer: Peer = {
       send: message => {
         if (ws.readyState !== WebSocket.OPEN) return
         if (message.type !== 'snapshot') return ws.send(JSON.stringify(message))
-        if (ws.bufferedAmount > 32768) return
-        let packet = encoded.get(message)
+        if (ws.bufferedAmount > (short ? 8192 : 32768)) { skipped++; return }
+        let packet = cache.get(message)
         if (!packet) {
-          packet = JSON.stringify(message)
-          encoded.set(message,packet)
+          packet = short ? compactSnapshot(message) : JSON.stringify(message)
+          cache.set(message,packet)
         }
         ws.send(packet)
+        sent++
+        bytes+=Buffer.byteLength(packet)
       },
       close: () => ws.terminate(),
     }
@@ -113,5 +122,5 @@ export function attachNetwork(server: Server) {
     const { localPort, localAddress } = req.socket
     peer.send({ type: 'welcome', urls: lanUrls(localPort!, localAddress), local: isHost(req) })
   })
-  return wss
+  return Object.assign(wss,{stats})
 }

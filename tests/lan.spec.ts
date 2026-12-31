@@ -1,3 +1,4 @@
+import { readPacket } from '../shared/compact.ts'
 import { expect, test } from '@playwright/test'
 import { lanUrls } from '../server/network.ts'
 import type { InputFrame, Snapshot } from '../shared/protocol.ts'
@@ -14,6 +15,7 @@ test('two PC browsers start a LAN match, control opposite players, reconnect and
   const inputs: InputFrame[] = []
   const guestInputs: InputFrame[] = []
   const frames = new Map<number,Snapshot>()
+  let compact=0
   let same = 0
   let joined = 0
   for (const p of [page,guest]) {
@@ -43,7 +45,9 @@ test('two PC browsers start a LAN match, control opposite players, reconnect and
       if (msg.type==='input') (tab===page ? inputs : guestInputs).push(msg)
     })
     socket.on('framereceived',event => {
-      const msg = JSON.parse(String(event.payload))
+      const raw=String(event.payload)
+      const msg=readPacket(raw)
+      if (msg.type==='snapshot' && raw.includes('"layout":1')) compact++
       if (tab===guest && msg.type==='joined') joined++
       if (msg.type==='snapshot') {
         const other = frames.get(msg.tick)
@@ -108,6 +112,10 @@ test('two PC browsers start a LAN match, control opposite players, reconnect and
     expect(inputs.every((v,i)=>v.seq===i+1 && v.dx!==undefined && !('position' in v))).toBe(true)
     await expect.poll(()=>same,{timeout:10000}).toBeGreaterThan(3)
     await page.screenshot({path:info.outputPath('lan-pitch.png')})
+    expect(compact).toBeGreaterThan(3)
+    await page.keyboard.press('F3')
+    await expect(page.locator('#performance')).toContainText('Dao động',{timeout:12000})
+    await page.screenshot({path:info.outputPath('lan-performance.png')})
     const beforeDrop=joined
     await guest.evaluate(()=>window.dispatchEvent(new Event('cut-game-socket')))
     await expect.poll(()=>joined,{timeout:15000}).toBe(beforeDrop+1)
@@ -121,6 +129,13 @@ test('two PC browsers start a LAN match, control opposite players, reconnect and
       await expect(p.locator('#room')).toBeVisible()
       await expect(p.locator('#count')).toHaveText('2/6')
       await expect(p.locator('#roster .ready')).toHaveCount(0)
+      await p.locator('#history').click()
+      const row=p.locator('.match-record')
+      await expect(row).toHaveCount(1)
+      await expect(row).toContainText('Dừng sớm')
+      await expect(row).toContainText('Tuấn')
+      await expect(row).toContainText('Minh')
+      await expect(row.locator('button')).toBeEnabled()
     }
     expect(issues).toEqual([])
   } catch (error) {

@@ -4,6 +4,7 @@ import { once } from 'node:events'
 import assert from 'node:assert/strict'
 import { WebSocket } from 'ws'
 import { attachNetwork, lanUrls } from '../server/network.ts'
+import { COMPACT_PROTOCOL,readPacket } from '../shared/compact.ts'
 import type { ClientMessage, RoomState, ServerMessage } from '../shared/protocol.ts'
 import { COUNTDOWN, HALF, INTERVAL, RESULTS } from '../shared/rules.ts'
 import { HZ } from '../shared/physics.ts'
@@ -25,12 +26,13 @@ const shoot = (i:number,match:string,tick:number) => send(i,{
   type:'input',match,seq:tick,tick,dx:0,dz:0,sprint:false,action:'power',shoot:false,charging:false,pass:false,
 })
 function open(index:number,code?:string) {
-  const ws = new WebSocket(url)
+  const ws = new WebSocket(url,COMPACT_PROTOCOL)
   clients.push(ws)
   let loaded = false, last = 0
   ws.on('message',data => {
     const raw = data.toString()
-    const m:ServerMessage = JSON.parse(raw)
+    const m:ServerMessage = readPacket(raw)
+    if (m.type==='snapshot') assert.ok(raw.includes('"layout":1'))
     if (m.type==='error') throw Error(m.reason)
     if (m.type==='welcome') send(index,code ? {type:'join',code,name:'Khách '+index} : {type:'create',name:'Chủ phòng'})
     if (m.type==='joined') send(index,{type:'ready',value:true})
@@ -44,6 +46,7 @@ function open(index:number,code?:string) {
         if (returned===6) {
           assert.equal(pending.size,0)
           console.log('All six clients back in lobby after',((performance.now()-started)/1000).toFixed(2),'s, identical snapshots:',count)
+          console.log(network.stats())
           clearTimeout(timeout)
           for (const c of clients) c.close()
           network.close()

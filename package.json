@@ -17,6 +17,9 @@
     "start": "node dist/server/main.js",
     "test": "vitest run --exclude '**/*.integration.test.ts'",
     "test:blender": "vitest run tests/blender.integration.test.ts",
+    "bench:render": "node scripts/bench-render.ts",
+    "bench:latency": "node scripts/test-latency.ts",
+    "bench:lan": "node scripts/bench-lan.ts",
     "test:match": "node scripts/test-match.ts",
     "test:ui": "playwright test"
   },

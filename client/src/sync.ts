@@ -1,10 +1,12 @@
-import { HZ, clamp } from '../../shared/physics.ts'
+import { interpolate } from './interpolate.ts'
+import { ArrivalClock } from './timing.ts'
+import { END, HZ, SIDE, clamp } from '../../shared/physics.ts'
 import { liveHalf, matchClock } from '../../shared/rules.ts'
 import { practice, predictRunner, type Controls, type Player } from '../../shared/training.ts'
 import type { ClientMessage, InputFrame, RoomState, Snapshot } from '../../shared/protocol.ts'
 
-type Pending = { seq: number; controls: Controls }
-type Sample = { snapshot: Snapshot; at: number }
+type Pending = { at:number; seq: number; controls: Controls }
+type Sample = { snapshot: Snapshot }
 
 /** Holds the server timeline separately from the pose displayed by Three.js. */
 export class LanSession {
@@ -16,6 +18,7 @@ export class LanSession {
   readonly send: (message: ClientMessage) => boolean
   room: RoomState
   ping?: number
+  ackMs?: number
   online = true
   ready = false
   private history: Pending[] = []
@@ -24,6 +27,7 @@ export class LanSession {
   private tick = 0
   private predicted: Player
   private correction = { x: 0, z: 0 }
+  readonly timing = new ArrivalClock()
   private cursor = 0
 
   constructor(room: RoomState, id: string, send: (message: ClientMessage) => boolean) {
@@ -46,6 +50,7 @@ export class LanSession {
 
   disconnect() {
     this.online = false
+    this.ackMs=undefined
     this.history.length = this.samples.length = 0
   }
 
@@ -59,7 +64,7 @@ export class LanSession {
     }
     if (!this.send(frame)) return
     this.seq = frame.seq
-    this.history.push({seq: frame.seq, controls: { ...input }})
+    this.history.push({at:performance.now(),seq: frame.seq, controls: { ...input }})
     if (this.history.length > HZ) this.history.shift()
     if (!this.state.setPiece) predictRunner(this.predicted, input)
   }
@@ -71,8 +76,11 @@ export class LanSession {
     const reset = !last || !!last.state.pause !== !!s.pause || last.state.setPiece?.kind!==s.setPiece?.kind ||
       last.state.heldBy!==s.heldBy || snapshot.tick - last.tick > HZ/2 ||
       snapshot.clock.phase !== this.clock.phase
+    this.timing.arrive(snapshot.tick,at,reset)
     this.clock = snapshot.clock
     const ack = snapshot.ack[this.slot]!
+    const confirmed=this.history.find(entry=>entry.seq===ack)
+    if (confirmed && at>=confirmed.at) this.ackMs=at-confirmed.at
     this.seq = Math.max(this.seq,ack)
     this.tick = Math.max(this.tick,snapshot.tick)
     this.history = reset ? [] : this.history.filter(entry => entry.seq > ack)
@@ -86,7 +94,7 @@ export class LanSession {
       this.samples.length = 0
       this.cursor = snapshot.tick
     }
-    this.samples.push({snapshot,at})
+    this.samples.push({snapshot})
     if (this.samples.length > 8) this.samples.shift()
     this.state.score = s.score
     this.state.ticks = s.ticks
@@ -106,55 +114,30 @@ export class LanSession {
   sample(dt: number, now = performance.now()) {
     const latest = this.samples.at(-1)
     if (!latest) return
-    // Render other runners and the ball ~75 ms behind server time, with no extrapolation on stalls.
-    const target = latest.snapshot.tick + (now-latest.at-75)*HZ/1000
+    // Adapt to jitter. Never extrapolate a remote actor past the newest frame.
+    const target = this.timing.cursor(now)
     this.cursor = Math.max(this.cursor,Math.min(latest.snapshot.tick,target))
     while (this.samples.length > 2 && this.samples[1]!.snapshot.tick <= this.cursor) this.samples.shift()
     const a = this.samples[0]!.snapshot, b = this.samples[1]?.snapshot ?? a
     const t = clamp((this.cursor-a.tick)/(b.tick-a.tick || 1),0,1)
-    const lerp = (x: number, y: number) => x + (y-x)*t
-    this.state.ball = {
-      ...b.state.ball, x: lerp(a.state.ball.x,b.state.ball.x), z: lerp(a.state.ball.z,b.state.ball.z),
-      y: lerp(a.state.ball.y ?? 0,b.state.ball.y ?? 0),
-    }
-    // A snapshot can straddle the contact frame. Insert the recorded foot event
-    // between the samples so the ball cannot fly away during the windup.
-    const tick=lerp(a.state.ticks,b.state.ticks)
-    this.state.ticks=Math.floor(tick)
-    const release=b.state.release
-    const crossing=release && release.tick>a.state.ticks && release.tick<=b.state.ticks
-    if (crossing) {
-      const before=tick<release.tick
-      const f=before ? (tick-a.state.ticks)/(release.tick-a.state.ticks)
-        : (tick-release.tick)/(b.state.ticks-release.tick||1)
-      const left=before?a.state.ball:release, right=before?release:b.state.ball
-      for (const key of ['x','z','y'] as const) this.state.ball[key]=(left[key]??0)*(1-f)+(right[key]??0)*f
-      if (before) {this.state.ball.vx=a.state.ball.vx;this.state.ball.vz=a.state.ball.vz}
-    }
-    const visible=crossing && tick<release.tick?a.state:b.state
-    this.state.release=visible.release
-    this.state.effect = visible.effect
-    this.state.lastTouch = visible.lastTouch
     const decay = Math.exp(-17*dt)
     this.correction.x *= decay
     this.correction.z *= decay
-    this.state.players = b.state.players.map((player,i) => {
-      const prev=a.state.players[i]!
-      if (player.swing || prev.swing) {
-        const swing=player.swing
-        const frame=swing ? swing.frame-(b.state.ticks-tick) : 0
-        const earlier=frame<=0 && t<1
-        const source=earlier ? prev : player
-        const pose=earlier && prev.swing ? {...prev.swing,frame:prev.swing.frame+tick-a.state.ticks}
-          : swing && frame>0 ? {...swing,frame}:undefined
-        return {...source,x:lerp(prev.x,player.x),z:lerp(prev.z,player.z),swing:pose}
-      }
-      if (i === this.slot) {
-        const p = this.predicted
-        return { ...p, x: p.x + this.correction.x, z: p.z + this.correction.z }
-      }
-      const from = a.state.players[i]!
-      return { ...player, x: lerp(from.x,player.x), z: lerp(from.z,player.z) }
+    const p=this.predicted
+    const {lerp,crossing}=interpolate(this.state,a,b,t,{
+      slot:this.slot,player:{...p,x:p.x+this.correction.x,z:p.z+this.correction.z},
     })
+    // Match the visible ball to the locally predicted runner during continuous
+    // possession only. Ball flight, shots and tackles always follow the host.
+    const local=this.state.players[this.slot]!
+    if (a.state.dribbler===this.slot && b.state.dribbler===this.slot &&
+        latest.snapshot.state.dribbler===this.slot && !local.swing && !this.state.setPiece &&
+        !this.state.loose && !this.state.pause && !crossing && this.state.heldBy<0) {
+      const from=a.state.players[this.slot]!,to=b.state.players[this.slot]!
+      const dx=local.x-lerp(from.x,to.x),dz=local.z-lerp(from.z,to.z)
+      const factor=Math.min(1,1.15/(Math.hypot(dx,dz)||1))
+      this.state.ball.x=clamp(this.state.ball.x+dx*factor,-END,END)
+      this.state.ball.z=clamp(this.state.ball.z+dz*factor,-SIDE,SIDE)
+    }
   }
 }

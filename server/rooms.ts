@@ -37,6 +37,12 @@ export class Rooms {
     for (const seat of room.seats) seat.peer?.send({ type: 'room', room: state })
   }
 
+  counts() {
+    let matches=0
+    for (const room of this.rooms.values()) if (room.match) matches++
+    return {rooms:this.rooms.size,matches,seats:this.peers.size}
+  }
+
   tick() {
     for (const room of this.rooms.values()) {
       if (!room.match || !room.seats.some(s => s.peer)) continue

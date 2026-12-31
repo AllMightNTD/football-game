@@ -1,3 +1,4 @@
+import { loadModel } from './modelCache.ts'
 import { celShade } from './toon.ts'
 import {
   CanvasTexture, DirectionalLight, Group, HemisphereLight, Mesh, MeshBasicMaterial,
@@ -93,7 +94,7 @@ export async function showCharacters(root: HTMLElement) {
     const decoder = new DRACOLoader().setDecoderPath('/draco/').setWorkerLimit(2)
     const loader = new GLTFLoader().setDRACOLoader(decoder)
     const assets = await Promise.all(models.map(model =>
-      loader.loadAsync('/models/' + model.role + '.glb?v=' + model.sha256)
+      loadModel(loader,model.role,model.sha256)
     )).finally(() => decoder.dispose())
     const bodies = assets.map(gltf => gltf.scene)
     const rigs = bodies.map((body, i) => prepareRig(body, models[i]!))

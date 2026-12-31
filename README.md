@@ -2,7 +2,7 @@
 
 Bản web **3v3 futsal** chạy trực tiếp trong trình duyệt máy tính có WebGL 2. Mở [sảnh chính](http://localhost:3000) để tạo phòng LAN hoặc [sân tập](http://localhost:3000/training) để tập trên máy này.
 
-[Hệ thống sút, camera, bảng thông số và checklist](./docs/shots.md) · [Hướng dẫn bản futsal](./docs/futsal.md) · [Ảnh sân PC](./assets/previews/shots-camera.png) · [Kết quả](./assets/previews/futsal-result.png)
+[Bước 11 · Lịch sử, replay và cache 3D](./docs/replays.md) · [Bước 10 · LAN và đồ họa PC](./docs/lan-pc.md) · [Hệ thống sút, camera, bảng thông số và checklist](./docs/shots.md) · [Hướng dẫn bản futsal](./docs/futsal.md) · [Ảnh sân PC](./assets/previews/shots-camera.png) · [Kết quả](./assets/previews/futsal-result.png)
 
 Mỗi đội có một cầu thủ cánh, một hậu vệ, một tiền đạo và một thủ môn AI. Trận LAN dùng chung mô phỏng trên máy chủ và hỗ trợ tối đa sáu người. Máy điều khiển những chỗ trống. Trong [Đội hình](http://localhost:3000/characters), bạn có thể chọn mẫu xuất phát cho sân tập. Trong phòng LAN, chọn ô trống hoặc đề nghị đổi vị trí với người chơi khác trước khi sẵn sàng.
 
@@ -35,7 +35,7 @@ Chỉ cần `npm ci` sau khi tải mã nguồn hoặc thay đổi tệp khóa. N
 4. Chọn đội và vị trí. Mỗi người nhấn **Sẵn sàng**, kể cả chủ phòng. Chủ phòng nhấn **Bắt đầu** khi đủ người mong muốn. Máy chơi ở các vị trí còn trống. Sau khi bắt đầu, chỉ người vừa mất kết nối có thể trở lại trận hiện tại.
 5. Nếu máy khác không mở được trang, kiểm tra cùng Wi-Fi hoặc Ethernet, chế độ cách ly thiết bị của mạng khách và quyền nhận kết nối TCP của Node trên mạng riêng. Địa chỉ `localhost` trên điện thoại trỏ về chính điện thoại. Dùng IPv4 mà host in ra. IP có thể thay đổi sau khi kết nối lại mạng.
 
-Trang và WebSocket `/ws` dùng chung cổng HTTP. Server lắng nghe trên `0.0.0.0` cho LAN IPv4. Chỉ dùng trong mạng riêng tin cậy. Dữ liệu phòng nằm trong RAM và mất khi dừng server. Trình duyệt lưu tên và lựa chọn âm thanh trong hai store IndexedDB `profile` và `settings`. Mỗi nguồn truy cập có vùng lưu riêng. Trình duyệt chặn lưu trữ vẫn vào phòng được nhưng thay đổi chỉ dùng trong phiên đó.
+Trang và WebSocket `/ws` dùng chung cổng HTTP. Server lắng nghe trên `0.0.0.0` cho LAN IPv4. Chỉ dùng trong mạng riêng tin cậy. Dữ liệu phòng nằm trong RAM và mất khi dừng server. Trình duyệt lưu hồ sơ, thiết lập, kết quả, replay và mẫu 3D trong IndexedDB. Mỗi nguồn truy cập có vùng lưu riêng. Trình duyệt chặn lưu trữ vẫn vào phòng được nhưng thay đổi chỉ dùng trong phiên đó.
 
 ## Xác minh Blender
 
@@ -228,7 +228,7 @@ Khi rớt mạng, giữ nguyên tab. Trình duyệt thử kết nối lại tron
 
 - [Giao thức](./shared/protocol.ts) dùng JSON qua WebSocket. Mỗi lệnh gắn mã trận, số thứ tự, nhịp mô phỏng, hướng di chuyển và các phím hành động. Máy chủ xác định chỗ ngồi từ kết nối, từ chối dữ liệu tọa độ và bỏ qua lệnh cũ.
 - [Máy chủ](./server/match.ts) chờ các trình duyệt tải sân tối đa 30 giây. Mỗi phòng mô phỏng 60 lần mỗi giây, gửi trạng thái 20 lần mỗi giây kèm số lệnh đã xử lý của từng vị trí. Vật lý, va chạm, bàn thắng và khoảng dừng hai giây do máy chủ quyết định.
-- [Trình duyệt](./client/src/sync.ts) dự đoán bước chạy của người chơi ngay khi nhận phím. Khi nhận trạng thái mới, trình duyệt tính lại các lệnh chưa được xác nhận và làm mượt phần chênh lệch. Cầu thủ khác và bóng được nội suy với bộ đệm mục tiêu 75 ms. Sau bàn thắng và khi kết nối lại, trình duyệt bỏ mẫu cũ để tránh kéo bóng xuyên sân.
+- [Trình duyệt](./client/src/sync.ts) dự đoán bước chạy của người chơi ngay khi nhận phím. Khi nhận trạng thái mới, trình duyệt tính lại các lệnh chưa được xác nhận và làm mượt phần chênh lệch. Bộ đệm nội suy tự điều chỉnh trong khoảng 55–120 ms. Khi liên tục giữ bóng, máy khách hiển thị bóng theo chân người chơi. Sau bàn thắng và khi kết nối lại, trình duyệt bỏ mẫu cũ để tránh kéo bóng xuyên sân.
 - Để kiểm tra nhanh trên một máy, mở hai cửa sổ trình duyệt, tạo phòng ở cửa sổ thứ nhất và nhập mã ở cửa sổ thứ hai. Thử di chuyển ở hai phía, ghi bàn và đối chiếu tỉ số. Kiểm tra qua địa chỉ LAN của host trên máy thứ hai để đánh giá độ trễ mạng thực tế.
 
 ## Bước 8 · Chọn đội và thi đấu hai hiệp
@@ -338,6 +338,16 @@ Stop-Process -Id <PID>
 
 Thay `<PID>` bằng mã tiến trình của server được kiểm tra. Không chạy đồng thời bản dev và production trên cùng cổng.
 
-## Phạm vi tiếp theo
+## Bước 10 · Hiệu năng và trải nghiệm LAN trên PC
 
-Bước 9 đã có ba kỹ năng lựa chọn, PowerShot và lưới rung. Các bước sau bổ sung tùy chỉnh phím và replay. [Tranh menu](./client/public/ha-noi.png) được tạo bằng ImageGen tích hợp. [Prompt gốc](./assets/menu/imagegen.md) được lưu cùng dự án.
+Bấm **Esc** để gán phím và chọn mức đồ họa. Bấm **F3** trong trận để xem FPS, độ dao động của mạng, bộ đệm và thời gian xác nhận lệnh. [Máy chủ LAN](http://localhost:3000/admin) hiển thị số kết nối, nhịp mô phỏng và lưu lượng gửi. Xem [hướng dẫn, số đo và checklist sáu PC](./docs/lan-pc.md).
+
+## Bước 11 · Replay và lịch sử thi đấu
+
+Mở **Lịch sử** ở sảnh hoặc phòng chờ để xem lại trận LAN. Trong sân tập, nhấn **Esc → Lưu replay** rồi chọn **Lịch sử**. Trình duyệt giữ 50 kết quả và 5 replay gần nhất. Trong trình phát, nhấn **Space** để phát hoặc dừng, **← / →** để tua 5 giây, chọn chấm đỏ hoặc xanh để xem pha dẫn đến bàn thắng.
+
+Game dùng lại sân và các mẫu cầu thủ đã tải. Nút **Xóa cache 3D** trong Lịch sử chỉ xóa bản sao mô hình trên trình duyệt hiện tại. Xem [hướng dẫn, phím tắt, giới hạn và checklist](./docs/replays.md).
+
+## Tài nguyên
+
+[Tranh menu](./client/public/ha-noi.png) được tạo bằng ImageGen tích hợp. [Prompt gốc](./assets/menu/imagegen.md) được lưu cùng dự án.

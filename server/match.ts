@@ -17,8 +17,18 @@ class Channel {
     if (packet.seq <= this.lastSeq || packet.tick <= this.lastTick) return
     this.lastSeq = packet.seq
     this.lastTick = packet.tick
-    if (this.queue.length >= INPUT_WINDOW) this.queue.shift()
+    // Fold old steering samples during a burst. Preserve one-shot actions and
+    // charge timing, and always keep the latest steer/release for this seat.
     this.queue.push(packet)
+    if (this.queue.length>3) {
+      const old=this.queue.findIndex((f,i)=>i<this.queue.length-1 &&
+        !f.action && !f.pass && !f.shoot && !f.charging)
+      if (old>=0) this.queue.splice(old,1)
+    }
+    if (this.queue.length>INPUT_WINDOW) {
+      const held=this.queue.findIndex(f=>!f.shoot && !f.pass && !f.action)
+      this.queue.splice(Math.max(0,held),1)
+    }
   }
 
   clear() {

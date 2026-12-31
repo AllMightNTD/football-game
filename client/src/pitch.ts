@@ -1,3 +1,5 @@
+import { loadModel } from './modelCache.ts'
+import type { Quality } from './preferences.ts'
 import { poseLayer } from './poseLayer.ts'
 import { anchorAt } from '../../shared/shotPose.ts'
 import { timings } from '../../shared/shots.ts'
@@ -12,7 +14,7 @@ import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { type CharacterCatalog, type ClipName } from '../../shared/character.ts'
-import { BALL, END, SIDE, clamp, speed } from '../../shared/physics.ts'
+import { BALL, END, HZ, SIDE, clamp, speed } from '../../shared/physics.ts'
 import type { Practice } from '../../shared/training.ts'
 import type { RoomState } from '../../shared/protocol.ts'
 import { kickFX } from './kickFX.ts'
@@ -22,14 +24,15 @@ import { football } from './ball.ts'
 import { createMotion } from './motion.ts'
 import { scenery, shadow } from './arena.ts'
 
-export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasElement, state: Practice) {
+export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasElement, state: Practice, preset:Quality="auto") {
   const compact = matchMedia('(pointer: coarse)').matches
-  const light = compact || devicePixelRatio < 1
+  const light = compact || devicePixelRatio < 1 || preset==='fast'
   const context = canvas.getContext('webgl2', {
-    antialias: !light, alpha:false, powerPreference:compact ? 'default' : 'high-performance',
+    antialias: !light && preset==='high', alpha:false, powerPreference:compact ? 'default' : 'high-performance',
   })
   if (!context) throw Error('Cần bật WebGL 2 để hiển thị sân 3D.')
   const renderer = new WebGLRenderer({ canvas, context })
+  renderer.info.autoReset=false
   const scene = new Scene()
   const wide = new OrthographicCamera(-1,1,1,-1,.1,160)
   const follow = new PerspectiveCamera(CAMERA.fov,1,.15,125)
@@ -42,8 +45,8 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
   if (!response.ok) throw Error('Chưa có bộ mẫu cầu thủ. Kiểm tra Blender trên máy chủ.')
   const { models, animations }: CharacterCatalog = await response.json()
   const [field, assets] = await Promise.all([
-    loader.loadAsync('/models/hanoi.glb'),
-    Promise.all(models.map(m => loader.loadAsync('/models/' + m.role + '.glb?v=' + m.sha256))),
+    loadModel(loader,'hanoi',response.headers.get('X-Field-Hash')??''),
+    Promise.all(models.map(m => loadModel(loader,m.role,m.sha256))),
     document.fonts.load('900 24px "Be Vietnam Pro"'),
   ]).finally(() => decoder.dispose())
   const stadium = scenery(field.scene,light)
@@ -60,6 +63,7 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
   function magnify(direction: number) {
     zoom = clamp(zoom * Math.exp(Math.sign(direction)*.105),CAMERA.zoomMin,CAMERA.zoomMax)
   }
+  const resets:(()=>void)[]=[]
   const squad = state.players.map((player,slot) => {
     const index = models.findIndex(m => m.role === player.role)
     const model = models[index]!, asset = assets[index]!
@@ -73,6 +77,11 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
     cast.rotation.y = .64
     scene.add(body, contact, cast)
     let clip: ClipName | undefined
+    resets.push(()=>{
+      layer.reset()
+      motion.stop()
+      clip=undefined
+    })
     const center = new Vector3()
     return (p: typeof player, dt: number, camera: PerspectiveCamera | OrthographicCamera) => {
       center.set(p.x,.9,p.z).project(camera)
@@ -116,31 +125,42 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
   scene.add(ball,contact)
   const ctx = overlay.getContext('2d')!
   const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)')
-  const drawKick = kickFX(ctx)
-  const drawSkills=skillFX(ctx)
+  let drawKick = kickFX(ctx)
+  let drawSkills=skillFX(ctx)
   let width = 0, height = 0, positionX = 0, positionZ = 0
   const marker = new Vector3()
+  // Keep the selected name anchored when two or more players contest the ball.
+  const labels=state.players.map(()=>({x:0,y:0,w:0}))
   const axis = new Vector3()
   const outlines:SkinnedMesh[]=[]
   scene.traverse(o=>{ if (o instanceof SkinnedMesh && o.parent instanceof SkinnedMesh) outlines.push(o) })
-  let quality = 1, elapsed = 0, frames = 0, stable = 0
+  let quality = preset==='fast'?.67:1, elapsed = 0, frames = 0, stable = 0
+  function updateQuality() {
+    for (const line of outlines) line.visible=quality>.55 && preset!=='fast'
+    resize()
+  }
+  function setPreset(next:Quality) {
+    preset=next
+    quality=next==='fast'?.67:1
+    elapsed=frames=stable=0
+    updateQuality()
+  }
   function adapt(dt:number) {
     // Ignore intentional frame limits, tab changes and the initial shader compilation.
-    if (!dt || document.hidden) { elapsed = frames = stable = 0; return }
+    if (preset==='high' || !dt || document.hidden) { elapsed = frames = stable = 0; return }
     elapsed += dt
     frames++
-    if (elapsed<.95 || frames<5) return
+    if (elapsed<(quality===1?.6:.95) || frames<5) return
     const fps = frames/elapsed
     const before = quality
     stable = fps>55 ? stable+1 : 0
-    if (fps<14) quality=Math.max(.48,quality-.27)
-    else if (fps<38) quality = Math.max(Math.min(quality,.7),quality-(fps<22 ? .3 : .15))
-    else if (stable>=4) { quality = Math.min(1,quality+.15); stable=0 }
+    if (fps<23) quality=Math.max(.48,quality-.27)
+    else if (fps<48) quality = Math.max(Math.min(quality,.7),quality-(fps<33 ? .22 : .12))
+    else if (stable>=4) { quality = Math.min(preset==='fast'?.67:1,quality+.15); stable=0 }
     frames = elapsed = 0
     if (quality!==before) {
       // Keep the base skin and HUD. Skip the extra contour draw on slow GPUs.
-      for (const line of outlines) line.visible=quality>.55
-      resize()
+      updateQuality()
     }
   }
   function resize() {
@@ -156,8 +176,19 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
     overlay.height = height * scale
     ctx.setTransform(scale,0,0,scale,0,0)
   }
-  resize()
-  function render(dt: number, close: boolean, room?: RoomState) {
+  updateQuality()
+  // A seek may jump out of a swing or a goal. No trails, pose blending or net
+  // oscillation from the previous time should carry over to the new position.
+  function resetEffects() {
+    for (const reset of resets) reset()
+    drawKick=kickFX(ctx)
+    drawSkills=skillFX(ctx)
+    ripple(undefined,0,ball.position)
+    if (state.impact && state.pause) ripple(state.impact,Math.max(0,2-state.pause/HZ),ball.position)
+    cached=false
+  }
+  function render(dt: number, close: boolean, room?: {players:Pick<RoomState['players'][number],'slot'|'name'|'online'>[]},followBall=false) {
+    renderer.info.reset()
     if (width !== canvas.clientWidth || height !== canvas.clientHeight) resize()
     const p = state.players[state.selected]!
     const b = state.ball
@@ -170,7 +201,7 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
     const kick = state.effect
     const ownShot = state.lastTouch === state.selected && kick && (state.ticks-kick.tick < 95 || state.pause>0)
     const airborne = b.y ?? 0
-    const chase = !!state.pause || (!!ownShot && speed(b)>10)
+    const chase = followBall || !!state.pause || (!!ownShot && speed(b)>10)
     const ease = damping(CAMERA.framing,dt)
     flight += (Number(chase)-flight)*ease
     const scale = zoom*(1+CAMERA.sprintZoom*Math.min(1,speed(p)/8)+CAMERA.shotZoom*flight)
@@ -239,16 +270,33 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
       ctx.font = '700 ' + (width < 980 ? 10 : 12) + 'px "Be Vietnam Pro", sans-serif'
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
-      for (const [slot, player] of state.players.entries()) {
+      let used=0
+      for (let i=0;i<state.players.length;i++) {
+        const slot=i===0?state.selected:i===state.selected?0:i
+        const player=state.players[slot]!
         const seat = room.players.find(member => member.slot === slot)
         if (!seat && width < 900) continue
         const selected = slot === state.selected
         const name = player.keeper ? 'TM · AI' : !seat ? 'Máy' : seat.online ? seat.name : 'Mất mạng'
         const point = project(player.x,2.18,player.z)
         const w = Math.min(117,ctx.measureText(name).width+18)
-        const y = point.y - (selected ? (state.charge ? 38 : 26) : 10)
+        let y = point.y - (selected ? (state.charge ? 38 : 26) : 10)
         const x = Math.max(w/2, Math.min(width-w/2,point.x))
-        if (point.x < 0 || point.x > width) continue
+        if (point.x < 0 || point.x > width || point.y < 0 || point.y > height) continue
+        y=Math.max(11,y)
+        // Stack labels above nearby names. Restart on each move for a cluster of three.
+        for (let j=0;j<used;j++) {
+          const other=labels[j]!
+          if (Math.abs(x-other.x)<(w+other.w)/2+3 && Math.abs(y-other.y)<21) {
+            y=other.y-22
+            j=-1
+          }
+        }
+        if (y<10) continue
+        const label=labels[used++]!
+        label.x=x
+        label.y=y
+        label.w=w
         ctx.fillStyle = selected ? '#ffdf36' : player.team ? '#103b83ec' : '#9a2025ed'
         ctx.beginPath()
         ctx.roundRect(x-w/2,y-10,w,19,5)
@@ -349,5 +397,7 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
     renderer.dispose()
     renderer.forceContextLoss()
   }
-  return { render, models, dispose, magnify, adapt }
+  return { render, resetEffects, models, dispose, magnify, adapt, setPreset,
+    get percent(){return Math.round(quality*100)},
+    get calls(){return renderer.info.render.calls} }
 }

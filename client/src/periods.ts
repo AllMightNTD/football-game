@@ -73,7 +73,7 @@ export function periods(game: HTMLElement, lan: LanSession) {
     get('.split span').textContent = end ? 'Hiệp 1  ·  '+a+' – '+b : 'Xanh giao bóng hiệp 2'
     get('.split span:last-child').textContent = end ? 'Hiệp 2  ·  '+(red-a)+' – '+(blue-b) :
       (side===0 ? 'Bạn tấn công sang phải →' : '← Bạn tấn công sang trái')
-    get('#summary p').textContent = (end ? 'Tự về phòng chờ sau ' : 'Hiệp 2 bắt đầu sau ')+seconds+' giây'
+    get('#summary p').textContent = (end ? 'Xem lại ở Lịch sử · Tự về phòng chờ sau ' : 'Hiệp 2 bắt đầu sau ')+seconds+' giây'
     back.hidden = !end || !lan.host
     get('#summary i').style.transform = 'scaleX('+remaining/(end ? RESULTS : INTERVAL)+')'
   }

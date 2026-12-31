@@ -71,6 +71,8 @@ test('edit a profile, create and invite, join on mobile, ready and leave', async
 test('host diagnostics and blocked IndexedDB fallback', async ({ page }) => {
   await page.goto('/admin')
   await expect(page.getByRole('status')).toContainText('--skip-blender')
+  await expect(page.locator('#host-lan')).toContainText('Nhịp máy chủ')
+  await expect(page.locator('#host-lan')).toContainText('KiB/s')
   await page.addInitScript(() => {
     Object.defineProperty(window, 'indexedDB', { get() { throw new Error('disabled') } })
   })

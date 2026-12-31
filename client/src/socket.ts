@@ -1,3 +1,4 @@
+import { COMPACT_PROTOCOL, readPacket } from '../../shared/compact.ts'
 import { HEARTBEAT_MS, RECONNECT_MS, type ClientMessage, type ServerMessage } from '../../shared/protocol.ts'
 
 export type LinkState = 'connecting' | 'connected' | 'retrying' | 'offline'
@@ -23,7 +24,7 @@ export class LobbyLink {
     window.clearInterval(this.heartbeat)
     this.socket?.close()
     this.onState(this.deadline ? 'retrying' : 'connecting')
-    const ws = new WebSocket('ws://' + location.host + '/ws')
+    const ws = new WebSocket('ws://' + location.host + '/ws',COMPACT_PROTOCOL)
     this.socket = ws
     let received = performance.now()
     let checked = received
@@ -49,7 +50,7 @@ export class LobbyLink {
     ws.onmessage = ({ data }) => {
       if (ws !== this.socket) return
       received = performance.now()
-      const message = JSON.parse(data) as ServerMessage
+      const message = readPacket(data)
       switch (message.type) {
         case 'welcome': {
           window.clearTimeout(timeout)

@@ -1,12 +1,16 @@
+import { cachePanel } from './modelCache.ts'
 import type { BlenderReport } from '../../shared/blender.ts'
 import { icon } from './icons.ts'
 
 export function showAdmin(root: HTMLElement) {
-  document.title = 'Kiểm tra Blender · Sân phủi Hà Nội'
+  document.title = 'Quản trị LAN · Sân phủi Hà Nội'
   root.innerHTML = `
     <main class="admin panel">
       <a class="text-button" href="/">${icon('back')} Sảnh chính</a>
-      <h1>Kiểm tra Blender</h1>
+      <h1>Máy chủ LAN</h1>
+      <div id="host-lan">Đang đo kết nối…</div>
+      <small>Thông số cập nhật mỗi 2 giây. Nhịp mục tiêu 60 Hz. Số lượt bỏ qua tính từ lúc bật máy chủ.</small>
+      <h2>Kiểm tra Blender</h2>
       <p class="report" role="status"></p>
       <dl></dl>
       <h3>Nhân vật 3D</h3>
@@ -20,7 +24,10 @@ export function showAdmin(root: HTMLElement) {
       <button class="secondary" disabled>Dựng lại cầu thủ và sân</button>
       </div>
       <details><summary>Nhật ký Blender</summary><pre></pre></details>
+      <h3>Bộ nhớ đệm trên trình duyệt này</h3>
+      <div id="admin-cache"><span></span> · <button class="text-button">Xóa cache 3D</button></div>
     </main>`
+  void cachePanel(root.querySelector('#admin-cache')!)
   const button = root.querySelector('button')!
   const rebuild = root.querySelector<HTMLButtonElement>('.secondary')!
   const build = root.querySelector<HTMLElement>('.build')!
@@ -70,4 +77,31 @@ export function showAdmin(root: HTMLElement) {
   button.onclick = () => void refresh('POST')
   rebuild.onclick = () => void refresh('POST', true)
   void refresh()
+  type Sample={now:number;rooms:number;matches:number;seats:number;clients:number;skipped:number;bytes:number;steps:number;simulationHz:number}
+  let last:Sample|undefined
+  const network=root.querySelector<HTMLElement>('#host-lan')!
+  async function updateNetwork() {
+    if (!root.isConnected || !network.isConnected) return
+    if (!document.hidden) try {
+      const response=await fetch('/api/lan',{cache:'no-store'})
+      if(!response.ok) throw Error()
+      const s:Sample=await response.json()
+      const dt=last && s.now>last.now ? (s.now-last.now)/1000 : 0
+      const rate=last && dt ? ((s.bytes-last.bytes)/dt/1024).toFixed(1)+' KiB/s':'…'
+      const hz=last && dt ? Math.round((s.steps-last.steps)/dt)+' Hz':'…'
+      const rows=[
+        ['Phòng',s.rooms],['Đang đấu',s.matches],['Người trong phòng',s.seats],['Kết nối',s.clients],
+        ['Nhịp máy chủ',hz],['Gửi trạng thái',rate],['Bỏ qua do nghẽn',s.skipped],
+      ]
+      network.replaceChildren(...rows.map(([key,value])=>{
+        const item=document.createElement('div'),num=document.createElement('strong')
+        num.textContent=String(value)
+        item.append(num,String(key))
+        return item
+      }))
+      last=s
+    } catch {network.textContent='Chưa đọc được thông số LAN.'}
+    window.setTimeout(updateNetwork,2000)
+  }
+  void updateNetwork()
 }

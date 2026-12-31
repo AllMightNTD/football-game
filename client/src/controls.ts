@@ -1,40 +1,25 @@
+import { caption, defaults, normalizeKey, type Action, type Layout } from './preferences.ts'
 import { canAim, SHOT } from '../../shared/shots.ts'
 import { HZ } from '../../shared/physics.ts'
 import { inReach, neutral, type Practice } from '../../shared/training.ts'
 
-const arrows = ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown']
-const letters = ['KeyA','KeyD','KeyW','KeyS']
-const codes = new Set([...arrows,...letters,'ShiftLeft','ShiftRight','KeyC','KeyQ','KeyZ','KeyE',
-  'Space','KeyX','KeyB','KeyY','KeyP','KeyF','KeyR','KeyV','KeyT','KeyG','KeyL'])
-
-export function keyboard(state: Practice, lan: boolean, reset: () => void, wasd: boolean) {
+export function keyboard(state: Practice, lan: boolean, reset: () => void, wasd: boolean, layout:Layout=defaults(wasd)) {
   const keys = new Set<string>()
   let input = neutral()
   let pressTicks=0
   let finish: 'curl'|'chip'|undefined
   const near = () => state.heldBy<0 && inReach(state.players[state.selected]!,state.ball)
-  const key = (code: string) => {
-    if (code === 'ShiftRight') code = 'ShiftLeft'
-    const scheme = wasd ? letters : arrows
-    const axis = scheme.indexOf(code)
-    if (axis >= 0) return ['left','right','up','down'][axis]!
-    if (code === (wasd ? 'KeyP' : 'KeyF')) return 'power'
-    if (code === (wasd?'KeyY':'KeyR')) return 'skill'
-    if (code === 'KeyQ') return 'lob'
-    if (!wasd && code==='KeyX') return 'chip'
-    if (code === 'KeyZ') return 'curl'
-    if (code === 'KeyB') return 'reset'
-    const bindings: Record<string,string> = wasd
-      ? { ShiftLeft:'fast',Space:'shoot',KeyX:'pass',KeyC:'switch',KeyF:'through',KeyR:'loft',KeyE:'shield',KeyV:'feint',KeyT:'tackle',KeyG:'slide' }
-      : { KeyE:'fast',KeyD:'shoot',KeyS:'pass',KeyW:'through',KeyA:'loft',KeyC:'shield',ShiftLeft:'feint',Space:'tackle' }
-    return bindings[code] ?? code
-  }
+  const map=new Map(Object.entries(layout).map(([action,code])=>[code,action]))
+  const codes=new Set(map.keys())
+  if (codes.has('ShiftLeft')) codes.add('ShiftRight')
+  const key=(code:string)=>map.get(normalizeKey(code))??code
+  const label=(action:Action)=>caption(layout[action]!)
   function down(code: string) {
     const k = key(code)
     if (keys.has(k)) return
     keys.add(k)
     // Local free practice only. Never send a ball placement command over LAN.
-    if (code==='KeyL' && !lan && !state.bots) {
+    if (k==='juggle' && !lan && !state.bots) {
       const p=state.players[state.selected]!
       if (near() && !state.pause && !state.setPiece && !p.swing && !p.recovery && (state.ball.y??0)===0) {
         state.started=true
@@ -98,20 +83,24 @@ export function keyboard(state: Practice, lan: boolean, reset: () => void, wasd:
     return frame
   }
   function help() {
-    const move = wasd ? 'WASD' : '← ↑ ↓ →', fast = wasd ? 'Shift' : 'E'
-    const shot = wasd ? 'Space' : 'D', pass = wasd ? 'X' : 'S'
-    const list = [[move,'Di chuyển'],[fast,'Tăng tốc'],[shot,'Sút'],[pass,'Chuyền'],
-      [wasd?'F':'W','Chọc khe'],[wasd?'R':'A','Chuyền bổng'],['Esc','Phím']]
-    const defense = [list[0]!,list[1]!,[shot,'Áp sát'],[wasd?'T':'Space','Tắc bóng'],
-      [wasd?'G':'A','Xoạc'],lan || state.bots ? [wasd?'E':'C','Rê sát chân'] : [wasd?'C':'S','Đổi người'],list[6]!]
-    const more = [[wasd?'Y':'R','Kỹ năng đã chọn'],[wasd?'Space + P':'D + F','PowerShot'],['Z + '+shot,'Cứa lòng'],[wasd?'Q + Space':'D + X / Q + D','Lốp bóng'],[shot+' nhanh','Chạm nhanh'],[shot+' bóng bổng','Volley'],
-      [shot+' → '+pass,'Giả sút'],[wasd?'V + hướng':'Shift + hướng','Đảo hướng'],
-      [wasd?'E':'C','Rê sát chân'],[shot,'Áp sát khi thủ'],[wasd?'T':'Space','Tắc bóng'],
-      [wasd?'G':'A','Xoạc khi thủ'],[wasd?'Q + F':'Q + W','Chọc khe bổng']]
-    if (!lan && !state.bots) more.push([wasd?'C':'S','Đổi người khi thủ'],['L','Tâng để tập volley'])
-    if (!lan) more.push(['B','Đặt lại bóng'])
+    const move=['up','left','down','right'].map(k=>label(k as Action)).join('')==='WASD'?'WASD':
+      [label('left'),label('up'),label('down'),label('right')].join(' ')
+    const shot=label('shoot'),pass=label('pass'),change=wasd?label('switch'):pass
+    const slide=label(wasd?'slide':'loft'),lob=label('lob')
+    const list=[[move,'Di chuyển'],[label('fast'),'Tăng tốc'],[shot,'Sút'],[pass,'Chuyền'],
+      [label('through'),'Chọc khe'],[label('loft'),'Chuyền bổng'],['Esc','Phím']]
+    const defense=[list[0]!,list[1]!,[shot,'Áp sát'],[label('tackle'),'Tắc bóng'],
+      [slide,'Xoạc'],lan || state.bots ? [label('shield'),'Rê sát chân'] : [change,'Đổi người'],list[6]!]
+    const more=[[label('skill'),'Kỹ năng đã chọn'],[shot+' + '+label('power'),'PowerShot'],
+      [shot+' + '+label('curl'),'Cứa lòng'],[(wasd?'':shot+' + '+label('chip')+' / ')+lob+' + '+shot,'Lốp bóng'],
+      [shot+' nhanh','Chạm nhanh'],[shot+' bóng bổng','Volley'],[shot+' → '+pass,'Giả sút'],
+      [label('feint')+' + hướng','Đảo hướng'],[label('shield'),'Rê sát chân'],[shot,'Áp sát khi thủ'],
+      [label('tackle'),'Tắc bóng'],[slide,'Xoạc khi thủ'],[lob+' + '+label('through'),'Chọc khe bổng'],
+      ['F3','Hiệu năng']]
+    if (!lan && !state.bots) more.push([change,'Đổi người khi thủ'],[label('juggle'),'Tâng để tập volley'])
+    if (!lan) more.push([label('reset'),'Đặt lại bóng'])
     const items = (rows:string[][]) => rows.map(([k,title]) => '<span><kbd>'+k+'</kbd> '+title+'</span>').join('')
     return { bar: items(list), defense: items(defense), detail: items([...list.slice(0,6),...more]) }
   }
-  return { codes, down, up, sample, help, clear() { keys.clear(); input=neutral() } }
+  return { codes, key, label, down, up, sample, help, clear() { keys.clear(); input=neutral() } }
 }

@@ -427,3 +427,14 @@ input, select {
   * { transition: none !important; }
 }
 #room-skill { max-width:180px; font-size:12px; }
+
+#host-lan { display:flex; flex-wrap:wrap; gap:8px; margin-block:10px; }
+#host-lan div { flex:1 1 125px; background:#071e31; color:#bbd8e7; font-size:12px; border-radius:10px; padding:10px 12px; }
+#host-lan strong { display:block; color:#73efcc; font-size:20px; font-weight:900; font-variant-numeric:tabular-nums; }
+.admin small { color:#b4ccd9; line-height:1.55; }
+.admin h2 { margin-block:24px 10px; font-size:20px; }
+@media (max-width:580px) {
+  footer #history span { display:none; }
+  footer #history { gap:0; min-width:25px; }
+  footer { gap:10px; }
+}

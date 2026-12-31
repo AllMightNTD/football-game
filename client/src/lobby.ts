@@ -1,3 +1,6 @@
+import { Recorder } from './recording.ts'
+import { saveMatch } from './archive.ts'
+import { openLibrary, closeLibrary } from './library.ts'
 import { options } from './skillHud.ts'
 import { skills, type Skill } from '../../shared/skills.ts'
 import { CAPACITY, ROOM_CODE, SLOT_ORDER, playerName, type RoomState } from '../../shared/protocol.ts'
@@ -65,6 +68,7 @@ const template = `
   </main>
   <footer>
     <a id="characters" class="text-button" href="/characters">${icon('users')} Đội hình</a>
+    <button id="history" class="text-button" aria-label="Lịch sử thi đấu">${icon('history')} <span>Lịch sử</span></button>
     <button id="help" class="text-button">${icon('help')} Hướng dẫn</button>
     <button id="lan" class="text-button" aria-label="Địa chỉ LAN">${icon('lan')} <span>Địa chỉ LAN</span></button>
     <a id="admin" class="text-button" href="/admin" rel="noopener" target="_blank" aria-label="Blender" hidden>${icon('cube')} Blender</a>
@@ -106,9 +110,23 @@ export async function showLobby(root: HTMLElement) {
   let pending = false
   let session: LanSession | undefined
   let lastPing: number | undefined
+  let recording:Recorder|undefined
+  let starters:string[]=[]
+  button('history').onclick=openLibrary
+
+  function saveLan() {
+    if (!session || !recording) return
+    const {slot,room,match}=session
+    const saved=recording.finish({id:match+'-'+slot,slot,names:starters,room:room.code})
+    recording=undefined
+    if (saved) void saveMatch(saved).then(ok=>{
+      if (!ok && !session) notice('Lịch sử chỉ lưu tạm trong trang này.')
+    })
+  }
 
   function updateMatch(next?: RoomState) {
     if (session && session.match !== next?.match?.id) {
+      saveLan()
       session.abort.abort()
       session = undefined
       document.body.classList.remove('training','in-match')
@@ -124,6 +142,9 @@ export async function showLobby(root: HTMLElement) {
       return
     }
     dialog.close()
+    closeLibrary()
+    starters=Array.from({length:CAPACITY},(_,i)=>next.players.find(p=>p.slot===i)?.name??'')
+    recording=new Recorder()
     const game = new LanSession(next,userId,m => link.send(m))
     game.ping = lastPing
     session = game
@@ -385,7 +406,11 @@ export async function showLobby(root: HTMLElement) {
   link.onMessage = message => {
     switch (message.type) {
       case 'snapshot':
-        session?.receive(message)
+        if (session?.online && message.match===session.match) {
+          session.receive(message)
+          recording?.lan(message)
+          if (message.clock.phase==='result') saveLan()
+        }
         return
       case 'welcome':
         urls = message.urls
