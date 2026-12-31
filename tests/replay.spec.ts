@@ -8,6 +8,8 @@ async function savePractice(page:Page) {
   await page.keyboard.down('ArrowRight')
   await expect(page.locator('.scoreboard time')).not.toHaveText('00:00',{timeout:12000})
   await page.keyboard.up('ArrowRight')
+  // The ball now stays on the centre spot until a legal kickoff.
+  await page.keyboard.press('b')
   await page.keyboard.down('d')
   await page.keyboard.press('f')
   await page.keyboard.up('d')
@@ -41,6 +43,8 @@ test('PC practice, 3D replay controls, cache hits, repair and isolated cache cle
   await page.locator('#speed-replay').selectOption('.5')
   await seek.focus()
   await page.keyboard.press('ArrowRight')
+  await expect.poll(async()=>Number(await seek.inputValue())).toBeGreaterThan(0)
+  await page.keyboard.press('End')
   await expect(toggle).toHaveAccessibleName(/Phát lại/)
   await page.locator('#rewind-replay').click()
   await toggle.click()

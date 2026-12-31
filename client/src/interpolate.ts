@@ -20,7 +20,12 @@ export function interpolate(state:Practice,a:Snapshot,b:Snapshot,t:number,local?
       : (tick-release.tick)/(b.state.ticks-release.tick||1)
     const left=before?a.state.ball:release, right=before?release:b.state.ball
     for (const key of ['x','z','y'] as const) state.ball[key]=(left[key]??0)*(1-f)+(right[key]??0)*f
-    if (before) {state.ball.vx=a.state.ball.vx;state.ball.vz=a.state.ball.vz}
+    if (before) {
+      state.ball.vx=a.state.ball.vx
+      state.ball.vz=a.state.ball.vz
+      state.ball.spin=a.state.ball.spin
+      state.ball.vy=a.state.ball.vy
+    }
   }
   const visible=crossing && tick<release.tick?a.state:b.state
   state.release=visible.release

@@ -1,25 +1,33 @@
 import { randomUUID } from 'node:crypto'
 import { HZ } from '../shared/physics.ts'
 import { CAPACITY, INPUT_WINDOW, SNAPSHOT_HZ, type InputFrame, type Snapshot } from '../shared/protocol.ts'
-import { neutral, practice, type Controls } from '../shared/training.ts'
+import { inReach, neutral, passKind, planPass, practice, type Controls, type Practice } from '../shared/training.ts'
 import { liveHalf, matchClock, stepMatch } from '../shared/rules.ts'
 
 /** Each seat owns one bounded queue. The server consumes at most one command per tick. */
 class Channel {
-  queue: InputFrame[] = []
+  queue: (InputFrame & Pick<Controls,'passPlan'|'stamp'>)[] = []
+  chargeStart?:number
   held = neutral()
   ack = 0
   lastSeq = 0
   lastTick = 0
   silent = 0
 
-  push(packet: InputFrame) {
+  push(packet: InputFrame,s:Practice,slot:number) {
     if (packet.seq <= this.lastSeq || packet.tick <= this.lastTick) return
     this.lastSeq = packet.seq
     this.lastTick = packet.tick
+    // Server authority: capture the lane at receipt, never from a client roster.
+    const aim=packet.aim??{x:packet.dx,z:packet.dz}
+    const p=s.players[slot]!
+    const passPlan=packet.pass && !s.kickoffLocked && !s.setPiece && !p.recovery && !p.swing && inReach(p,s.ball)
+      ? planPass(s,slot,passKind(packet.action),aim) : undefined
+    const stamp=packet.shoot||packet.pass||packet.action==='power'
+      ? {seq:packet.seq,tick:packet.tick,received:s.ticks,seed:s.seed,aim} : undefined
+    this.queue.push({...packet,passPlan,stamp})
     // Fold old steering samples during a burst. Preserve one-shot actions and
     // charge timing, and always keep the latest steer/release for this seat.
-    this.queue.push(packet)
     if (this.queue.length>3) {
       const old=this.queue.findIndex((f,i)=>i<this.queue.length-1 &&
         !f.action && !f.pass && !f.shoot && !f.charging)
@@ -33,6 +41,7 @@ class Channel {
 
   clear() {
     this.queue.length = 0
+    this.chargeStart=undefined
     this.held = neutral()
     this.ack = this.lastSeq
   }
@@ -47,9 +56,15 @@ class Channel {
         change: false, shoot: false, pass: false,
         shield: frame.shield, press: frame.press,
       }
-      return { ...this.held, shoot: frame.shoot, pass: frame.pass, action: frame.action }
+      const heldTicks=this.chargeStart===undefined?undefined:frame.tick-this.chargeStart
+      this.chargeStart=frame.charging?(this.chargeStart??frame.tick):undefined
+      return { ...this.held, shoot: frame.shoot, pass: frame.pass, action: frame.action,
+        aim:frame.aim,stamp:frame.stamp,passPlan:frame.passPlan,heldTicks }
     }
-    if (++this.silent === INPUT_WINDOW) this.held = neutral()
+    if (++this.silent === INPUT_WINDOW) {
+      this.chargeStart=undefined
+      this.held=neutral()
+    }
     return this.held
   }
 }
@@ -87,7 +102,7 @@ export class Match {
   }
 
   submit(slot: number, packet: InputFrame) {
-    if (this.active && packet.match === this.id) this.channels.get(slot)?.push(packet)
+    if (this.active && packet.match === this.id) this.channels.get(slot)?.push(packet,this.state,slot)
   }
 
   step(): Snapshot | undefined {

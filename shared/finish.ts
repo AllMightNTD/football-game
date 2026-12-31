@@ -1,13 +1,14 @@
 import { BALL, END, HZ, SIDE, clamp, distance, speed } from './physics.ts'
+import { assistShot } from './assist.ts'
 import { touch } from './futsal.ts'
 import { POWER, POWER_BAR, SHOT_AIM, draw } from './tuning.ts'
 import { anchorAt } from './shotPose.ts'
 import { SHOT, begin, contactPoint, interrupt, phase, reaction, selectShot, timings, trajectory } from './shots.ts'
 import type { Controls, Player, Practice } from './training.ts'
 
-export function requestShot(s:Practice,i:number,cmd:Controls,nearest:boolean,owner:number) {
+export function requestShot(s:Practice,i:number,cmd:Controls,nearest:boolean,owner:number,local=false) {
   const p=s.players[i]!, b=s.ball
-  if (p.barCancelled) {
+  if (p.barCancelled || (p.barState==='charging' && (!nearest || s.loose))) {
     // Charging was cancelled mid-hold (lost ball, collision, state change): do not fire a shot on release.
     p.barCancelled=false
     p.barState='idle'
@@ -15,16 +16,22 @@ export function requestShot(s:Practice,i:number,cmd:Controls,nearest:boolean,own
     return
   }
   if (p.recovery || p.swing || p.burst || s.heldBy>=0) return
+  // A delayed release cannot add artificial hold time or exceed observed possession.
+  if(cmd.heldTicks!==undefined && p.barState==='charging' && p.charge>cmd.heldTicks/HZ+1e-9) {
+    p.charge=cmd.heldTicks/HZ
+    p.barValue=clamp(p.charge/POWER_BAR.profiles[p.barKind!].fillSeconds,0,1)
+  }
   const controlled=nearest && !s.loose && (owner===i || (owner<0 && speed(b)<(SHOT_AIM.enabled ? 12 : 10) && (b.y??0)<.42))
   if (cmd.action==='power' && (!controlled || p.reload)) return
   const kind=selectShot(p,b,cmd)
   if (cmd.action==='power' && kind!=='power') return
-  // On a curl, the vertical arrow chooses the bend. Aim along the attack axis
-  // unless the player also supplies a horizontal arrow.
-  const aim=kind==='curl' && cmd.z ? {x:Math.sign(cmd.x)||(p.team?-1:1),z:0} :
-    cmd.x || cmd.z ? cmd : p.facing
-  begin(p,b,kind,aim,cmd.z,s)
+  const input=cmd.aim??cmd
+  const aim=kind==='curl' ? {x:p.team?-1:1,z:0} : input.x||input.z ? input : p.facing
+  const seed=s.seed
+  begin(p,b,kind,aim,input.z,s)
+  if(cmd.stamp) p.swing!.stamp={...cmd.stamp,seed}
   p.swing!.controlled=controlled && kind!=='volley' && kind!=='whiff'
+  assistShot(s,p,p.swing!,local)
 }
 
 // Follow-through and recovery continue even when the keeper has already caught the ball.
@@ -86,9 +93,13 @@ export function advanceSwing(s:Practice,i:number) {
     b.z=clamp(point.z,-SIDE+BALL,SIDE-BALL)
   }
   Object.assign(b,{vx:direction.x*power,vz:direction.z*power,vy:lift,y:volley?y:0,spin,powered:power>31})
+  if (spin) b.curveRange=Math.abs((p.team?-END:END)-b.x)
+  else delete b.curveRange
   const kind=a.kind==='power'||a.kind==='curl'||a.kind==='chip'?a.kind:'shot'
   s.effect={tick:s.ticks,kind,power,team:p.team,direction,x:b.x,z:b.z,y:b.y}
   s.release={tick:s.ticks,slot:i,kind:a.kind,x:b.x,z:b.z,y:b.y??0,vx:b.vx,vz:b.vz,power,zone:a.zone}
+  if(a.stamp) Object.assign(s.release,{stamp:a.stamp,side:a.side,gauge:a.gauge,assist:a.assist,
+    vy:lift,spin,curveRange:b.curveRange,powered:b.powered})
   if (s.kickoffLocked) s.kickoffLocked=false
   touch(s,i)
   s.dribbler=-1

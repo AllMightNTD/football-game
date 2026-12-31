@@ -13,11 +13,11 @@ Bấm **B** trước mỗi bài ở Tập tự do để trả bóng về giữa 
 | Phím PC | Sơ đồ WASD | Điều kiện, động tác và quỹ đạo |
 |---|---|---|
 | Mũi tên, E | WASD, Shift | Chọn hướng và tăng tốc. Giữ chéo để chạy chéo. |
-| D nhanh | Space nhanh | Nhả trước 0,14 s khi bóng thấp trong tầm hoặc sắp tới chân. Chạm nhanh, ít vung hông, bóng đi thấp. |
-| Giữ D rồi thả | Giữ Space rồi thả | Lấy lực đến 1,3 s. Trong 15 m, dưới 0,45 m/s là sút đứng, từ 0,45 đến dưới 3 m/s là sút mu chân, từ 3 m/s là sút có bước đệm. |
-| D ở xa khung thành | Space | Giữ ít nhất 0,14 s, cách tâm khung thành trên 15 m. Tự lấy đà dài, tăng lực và sai số. |
+| D nhanh | Space nhanh | Nhả trước 0,15 s khi bóng thấp trong tầm hoặc sắp tới chân. Chạm nhanh, ít vung hông, bóng đi thấp. |
+| Giữ D rồi thả | Giữ Space rồi thả | Nhả trong vùng vàng. Trong 15 m, dưới 0,45 m/s là sút đứng, từ 0,45 đến dưới 3 m/s là sút mu chân, từ 3 m/s là sút có bước đệm. |
+| D ở xa khung thành | Space | Giữ ít nhất 0,15 s, cách tâm khung thành trên 15 m. Tự lấy đà dài, tăng lực và sai số. |
 | D + F | Space + P | Hai phím chồng nhau, thứ tự tùy ý. Khi có bóng, lập tức bắt đầu lấy đà PowerShot. Nhả D sau đó không sút lần hai. |
-| D + Z | Space + Z | Nhả D để sút. Giữ ↑ hoặc ↓ đến lúc nhả để bẻ đường bóng về phía tương ứng. Có thể giữ thêm ← hoặc → để chọn trục sút. Bàn chân xoay 36°, thân nghiêng ngược chiều. |
+| D + Z | Space + Z | Nhả D để sút. Giữ ← hoặc → để chọn phía cong, mặc định phải. ↑ và ↓ giữ nguyên trục sút. Bàn chân xoay 36°, nghiêng 12° theo phía cong. |
 | D + X hoặc Q + D | Q + Space | Lốp bóng. Mũi chân cắt dưới bóng, thân ngả, bóng đi cao và chậm. X trong WASD vẫn là chuyền. |
 | D khi bóng bổng | Space | Nhả khi bóng còn trong tầm để bật người quét ngang. Độ cao lúc chạm quyết định hướng đi xuống của bóng. |
 | D nhanh khi ngoài tầm | Space nhanh | Vung hụt. Giữ lâu với bóng ở xa để áp sát. |
@@ -45,7 +45,7 @@ Máy chủ LAN và Tập luyện dùng cùng bước mô phỏng 60 Hz. Đánh s
 | Đang chạy | 0,150 | 9 | 0,167 | 0,133 | 0,450 | 20 | 0 | ×1,04 | 0 | ±1° | 0 | 0,10 / 0,10 | Theo bóng |
 | Chạm nhanh | 0,183 | 11 | 0,083 | 0,117 | 0,383 | 17 | 0 | ×0,78 | 0 | 0 | 0 | 0,10 / 0,10 | Theo bóng |
 | PowerShot | 0,450 | 27 | 0,150 | 0,100 | 0,700 | 37 | 12 | ×1,30 | 0 | ±4° | 0 | 0,10 / 0,10 | Theo bóng, rung 165 ms |
-| Cứa lòng | 0,217 | 13 | 0,183 | 0,133 | 0,533 | 25 | 0 | ×0,92 | ±0,94 | 0 | 0 | 0,10 / 0,10 | Theo cung bóng |
+| Cứa lòng | 0,217 | 13 | 0,183 | 0,133 | 0,533 | 25 | 0 | Thanh lực, tối đa 28,5 m/s | ±0,6 × lực, trần 18 | Theo vùng lực | 4% | 0,10 / 0,10 | Theo cung bóng |
 | Lốp | 0,167 | 10 | 0,117 | 0,133 | 0,417 | 18 | 0 | ×0,73 | 0 | 0 | 0 | 0,10 / 0,10 | Theo độ cao |
 | Volley | 0,200 | 12 | 0,217 | 0,183 | 0,600 | 26 | 0 | ×1,06 | 0 | ±2° | 0 | 0,10 / 0,10 | Theo độ cao |
 | Sút xa | 0,283 | 17 | 0,183 | 0,150 | 0,617 | 29 | 0 | ×1,12 | 0 | ±3° | 0 | 0,10 / 0,10 | Theo bóng |
@@ -94,7 +94,7 @@ stateDiagram-v2
 
 - **Hướng sút khóa lúc bắt đầu lấy đà.** Lệnh đổi hướng sau đó chỉ có thể dùng để thoát sớm trong hồi phục. Cú sút thường bắt đầu khi nhả D, PowerShot bắt đầu khi phím thứ hai của tổ hợp được nhấn.
 - [shotPose.ts](../shared/shotPose.ts) tạo 11 chuyển động bằng góc khớp trên bộ xương Blender hiện có. [poseLayer.ts](../client/src/poseLayer.ts) trộn tư thế vào chuyển động đang phát rồi hoàn nguyên trước khung sau. Đây là các lớp chuyển động chạy trong game. Trình xem mẫu vẫn có các clip Blender gốc.
-- Máy chủ dựng vị trí **Ball.Anchor** theo chuỗi hông, đùi phải, cẳng chân, bàn chân và ngón chân. Hướng ngắm được hiệu chỉnh bằng 10% góc ngang của điểm này và sai số từng loại sút. Góc ngẫu nhiên trong bảng chưa bao gồm độ bẻ hướng đầu của cú xoáy. Bóng thấp đang được kiểm soát có thể được chỉnh quanh chân trụ. Đường chuyền tự do tiếp tục di chuyển trong lúc chuẩn bị.
+- Máy chủ dựng vị trí **Ball.Anchor** theo chuỗi hông, đùi phải, cẳng chân, bàn chân và ngón chân. Với D + Z, phía cong và sai số thanh lực được chốt khi nhả D. Vận tốc góc tạo lực ngang trên từng nhịp sau khi chạm bóng. Xem [vật lý và hỗ trợ ngắm](./curl-assist.md).
 - Ở khung chạm, máy chủ kiểm tra lại cự ly 1,34 m, độ cao và quyền kiểm soát. Ngoài 1,04 m rủi ro hụt tăng dần. Volley chạm khi đáy bóng cao 0,20–1,65 m. Bóng quá xa hoặc quá cao sẽ bị đá hụt. Một cú tắc mạnh ngắt lấy đà và gây loạng choạng 19 khung. PowerShot chỉ bắt đầu hồi chiêu sau khi bóng rời chân. Hậu vệ phản bóng theo pháp tuyến va chạm. Thủ môn có thể bắt dính hoặc đẩy bật ra.
 - Bản ghi `release` lưu khung, cầu thủ, kiểu, vị trí và vận tốc ngang. LAN gửi 20 bản trạng thái mỗi giây. Máy khách chèn mốc chạm vào giữa hai mẫu và nội suy tư thế, giữ bóng ở chân trước khi phát lực. Từ [Bước 10](./lan-pc.md), bộ đệm bắt đầu ở 75 ms và thích nghi trong khoảng 55–120 ms. Máy chậm có thể bỏ qua việc vẽ một khung, mô phỏng vẫn phát lực đúng một lần.
 - Khi thấy đối thủ chuẩn bị, thủ môn hạ trọng tâm và mở tay. Sau khi bóng rời chân, lần cập nhật thủ môn kế tiếp ghi nhận khung chạm, đặt lại độ trễ và đọc vận tốc, xoáy, độ cao. Thủ môn dùng động tác lao có sẵn, tư thế cúi nhặt, ôm bóng và động tác phát bóng. Xem [sơ đồ thủ môn](./futsal.md#2-thủ-môn-ai).
@@ -108,8 +108,8 @@ stateDiagram-v2
 | camera.ts | pan, framing | 8 và 5,6 mỗi giây. Hệ số nội suy là 1 − exp(−k × dt). |
 | camera.ts | lookAhead, maxLead | Đón trước 0,095 s và giới hạn 2,5 m trên mỗi trục. |
 | camera.ts | zoomMin, zoomMax, sprintZoom, shotZoom | 0,68–1,65 lần. Nới tối đa 8% theo tốc độ chạy, 19% khi theo đường bóng. |
-| [shots.ts](../shared/shots.ts) | timings, SHOT | Khung chạm, vung tiếp, hồi phục, hệ số lực và độ lệch trong bảng trên. Ngưỡng chạm nhanh 0,14 s, chạy 3 m/s, sút xa 15 m, xoáy đầu 0,94 rad/s. |
-| [physics.ts](../shared/physics.ts) | shotSpeed, spin | Tốc độ cơ sở 18–31 m/s. Xoáy còn 98,2% sau mỗi bước, hết khi vận tốc dưới 6 m/s. |
+| [shots.ts](../shared/shots.ts) | timings, SHOT | Ngưỡng chạm nhanh 0,15 s, chạy 3 m/s, sút xa 15 m. Thanh lực và độ xoáy đặt tại [tuning.ts](../shared/tuning.ts). |
+| [physics.ts](../shared/physics.ts) | stepBall, omegaY | Suy giảm xoáy theo hàm mũ, giảm nhanh hơn trên sân và khi va chạm. |
 | [tuning.ts](../shared/tuning.ts) | POWER_BAR | Bật/tắt thanh lực FC Online, tap `0,15 s`, hàm tuyến tính/ease-in, vùng vàng mặc định `75–85%` (`center 0,80`, `halfWidth 0,05`), hệ số độ lệch `1,4°`, thể lực `1,0→1,5`, giảm cản thủ môn vùng vàng `24%/16%/10%`. |
 | tuning.ts | KICKOFF, SHOT_AIM | Bật/tắt khóa giao bóng (`circleRadius 3 m`, `lockSeconds 0,2 s`, `botDelay 0,65 s`) và giới hạn kéo bóng khi rẽ chéo (`maxCarryPull 9,5 m/s`). |
 | tuning.ts | POWER | ×1,3 trên tốc độ tối đa, tức 40,3 m/s. Lệch tối đa ±4°, lấy đà 0,45 s, hồi 12 s, chi phí 0. |
@@ -177,7 +177,7 @@ npm.cmd run test:match
 - [ ] Chạy có bước đệm, chạm 9, chạy từ 20.
 - [ ] D nhanh, chạm 11, chạy từ 17. Xác nhận lực thấp và hông không xoay.
 - [ ] D + F và F + D, chạm 27, chạy từ 37. Thử tắc mạnh trước 27 và thử dùng lại trước, sau 12 s.
-- [ ] D + Z với hai hướng ↑ và ↓, chạm 13, chạy từ 25. Kiểm tra độ cong đảo chiều khi đổi đội và đổi phím.
+- [ ] D + Z với hai hướng ← và →, chạm 13, chạy từ 25. Đổi đội và kiểm tra cùng phía cong theo người sút.
 - [ ] D + X rồi Q + D, chạm 10, chạy từ 18. Kiểm tra bóng cao và không phát lệnh chuyền.
 - [ ] Volley từ một đường bổng hoặc dùng L khi tập tự do, chạm 12, chạy từ 26. Thử nhả quá muộn để thấy hụt.
 - [ ] Giữ D ngoài 15 m, chạm 17, chạy từ 29. Kiểm tra khóa chạy khi lấy đà.

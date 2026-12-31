@@ -1,4 +1,4 @@
-import { POWER } from './tuning.ts'
+import { CURL, POWER } from './tuning.ts'
 /** Metres in the XZ plane. Red attacks right, positive Z is down on screen. */
 export const pitch = { length: 40, width: 20, goalWidth: 5.6, goalHeight: 2.25, post: .09, depth: 1.55 }
 export const HZ = 60
@@ -9,8 +9,8 @@ export const END = pitch.length / 2, SIDE = pitch.width / 2, MOUTH = pitch.goalW
 export const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v))
 export interface Point { x: number; z: number }
 export interface Body extends Point { vx: number; vz: number }
-// y is the gap between the bottom of the ball and the turf, spin is a yaw rate.
-export interface Football extends Body { y?: number; vy?: number; spin?: number; powered?: boolean }
+// y is the gap between the bottom of the ball and the turf, spin is the signed sidespin in rad/s.
+export interface Football extends Body { y?: number; vy?: number; spin?: number; curveRange?: number; powered?: boolean }
 export type Team = 0 | 1
 export const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z)
 export const speed = (a: Body) => Math.hypot(a.vx, a.vz)
@@ -47,6 +47,31 @@ function limit(ball: Football) {
   }
 }
 
+// Right-handed X,Y,Z. For v along +X, omega=(0,-spin,0) gives +Z
+// from omega x v. The opposite goal reverses both forward and right.
+export const omegaY=(ball:Football)=>-clamp(ball.spin??0,-CURL.maxSpin,CURL.maxSpin)
+function dampSpin(ball:Football,retention:number) {
+  if (ball.spin) ball.spin*=retention
+}
+
+function magnus(ball:Football) {
+  const spin=-omegaY(ball)
+  const k=CURL.decay+(ball.y||ball.vy?0:CURL.groundDecay)
+  const decay=Math.exp(-k*DT)
+  // Integrate dv/dt=Cm*(omega x v) by rotation: no artificial energy gain.
+  const turn=CURL.magnus*spin*(k?(1-decay)/k:DT)
+  const ds=speed(ball)*DT
+  // At half the range D, lateral drift <= curvature * D²/8.
+  // Include a tick of margin for the discrete turn before translation.
+  const range=ball.curveRange??pitch.length
+  const bound=8*CURL.maxMidpointRatio*ds/(range+2*ds||1)
+  const angle=clamp(turn,-bound,bound)
+  const c=Math.cos(angle), s=Math.sin(angle), {vx,vz}=ball
+  ball.vx=vx*c-vz*s
+  ball.vz=vz*c+vx*s
+  ball.spin=ds?spin*decay:0
+}
+
 /** Advance one tick. Substeps are shorter than a post radius even on a maximum shot. */
 export function stepBall(ball: Football, players: readonly (Body & {windup?:number})[] = [], intervene?:()=>boolean, touch?:(i:number)=>void, ignore=-1): Team | undefined {
   limit(ball)
@@ -56,19 +81,14 @@ export function stepBall(ball: Football, players: readonly (Body & {windup?:numb
     ball.vx *= roll
     ball.vz *= roll
   }
-  if (ball.spin) {
-    const angle = ball.spin * DT
-    const c = Math.cos(angle), s = Math.sin(angle), { vx, vz } = ball
-    ball.vx = vx*c - vz*s
-    ball.vz = vz*c + vx*s
-    ball.spin = v < 6 ? 0 : ball.spin * .982
-  }
+  if (ball.spin) magnus(ball)
   const steps = Math.max(1, Math.ceil(v * DT / pitch.post))
   for (let step = 0; step < steps; step++) {
     if (ball.y || ball.vy) {
       ball.vy = (ball.vy ?? 0) - 15 * DT / steps
       ball.y = (ball.y ?? 0) + ball.vy * DT / steps
       if (ball.y < 0) {
+        dampSpin(ball,CURL.bounceRetention)
         ball.y = 0
         ball.vy = ball.vy < -2 ? -.26 * ball.vy : 0
       }
@@ -79,15 +99,19 @@ export function stepBall(ball: Football, players: readonly (Body & {windup?:numb
     if (Math.abs(ball.x)>=END+BALL) return goal(ball)
     if (intervene?.()) return
     if ((ball.y ?? 0) < 1.65) for (const [i,p] of players.entries()) {
-      if (i!==ignore && !p.windup && reflect(ball,p.x,p.z,BALL+PLAYER,.36,p.vx,p.vz)) touch?.(i)
+      if (i!==ignore && !p.windup && reflect(ball,p.x,p.z,BALL+PLAYER,.36,p.vx,p.vz)) {
+        dampSpin(ball,CURL.impactRetention)
+        touch?.(i)
+      }
     }
     // Leave the playing lines open. Only the frame can send the ball back.
     const side = ball.z < 0 ? -1 : 1, end = ball.x < 0 ? -1 : 1
     if (Math.abs(ball.x) > END - BALL - pitch.post && (ball.y??0)<pitch.goalHeight+pitch.post) {
-      reflect(ball, end * END, side * MOUTH, BALL + pitch.post, .84)
+      if (reflect(ball, end * END, side * MOUTH, BALL + pitch.post, .84)) dampSpin(ball,CURL.impactRetention)
       if (Math.abs(ball.z)<=MOUTH) {
         const section={ x:ball.x,z:(ball.y??0)+BALL,vx:ball.vx,vz:ball.vy??0 }
         if (reflect(section,end*END,pitch.goalHeight,BALL+pitch.post,.8)) {
+          dampSpin(ball,CURL.impactRetention)
           ball.x=section.x; ball.y=section.z-BALL; ball.vx=section.vx; ball.vy=section.vz
         }
       }

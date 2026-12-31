@@ -1,0 +1,203 @@
+import { expect,it } from 'vitest'
+import { keyboard } from '../client/src/controls.ts'
+import { neutral,practice,stepPractice,stepSquads, type Controls } from '../shared/training.ts'
+import { distance,stepBall, END, MOUTH, pitch } from '../shared/physics.ts'
+import { ASSIST } from '../shared/tuning.ts'
+import { powerBarEval, trajectory } from '../shared/shots.ts'
+
+function setup(bots=false) {
+  const s=practice('striker',bots)
+  s.kickoffLocked=false
+  s.kickoffTakerId=-1
+  Object.assign(s.players[2]!,{x:0,z:0})
+  s.ball.x=.8
+  for(const slot of [3,4,5]) Object.assign(s.players[slot]!,{x:-12,z:(slot-4)*4})
+  Object.assign(s.players[0]!,{x:8,z:0})
+  Object.assign(s.players[1]!,{x:7,z:-4})
+  return s
+}
+function pass(s:ReturnType<typeof setup>,keys:string[]=[],code='KeyS') {
+  const pad=keyboard(s,false,()=>{},false)
+  for(const key of keys) pad.down(key)
+  pad.down(code)
+  for(const key of keys) pad.up(key)
+  stepPractice(s,pad.sample(0,0))
+  return s.effect?.receiver
+}
+it('TC-B-01 no arrow uses facing with a 45 degree cone',()=>{
+  const s=setup()
+  expect(pass(s)?.slot).toBe(0)
+  const a=setup()
+  a.players[2]!.facing={x:0,z:-1}
+  expect(pass(a)).toBeUndefined()
+  expect(a.ball.vx).toBeCloseTo(0,8)
+})
+it('TC-B-02 left chooses only within 40 degrees and ignores locked players',()=>{
+  const s=setup()
+  Object.assign(s.players[1]!,{x:1,z:-7})
+  expect(pass(s,['ArrowLeft'])?.slot).toBe(1)
+  const locked=setup()
+  Object.assign(locked.players[1]!,{x:1,z:-7,recovery:10})
+  expect(pass(locked,['ArrowLeft'])).toBeUndefined()
+  expect(locked.selected).toBe(2)
+  expect(locked.ball.vx).toBeCloseTo(0,9)
+})
+it('TC-B-03 a defender in the lane costs more than a 30 degree correction',()=>{
+  const s=setup()
+  Object.assign(s.players[4]!,{x:4,z:0})
+  expect(pass(s)).toMatchObject({slot:1,blocked:false})
+  const a=setup()
+  Object.assign(a.players[4]!,{x:4,z:0})
+  a.restricted=1
+  expect(pass(a)).toMatchObject({slot:0,blocked:true})
+})
+it('TC-B-04 a moving teammate leads the ball by velocity times flight',()=>{
+  for(const code of ['KeyS','KeyA']) {
+    const s=setup(),mate=s.players[0]!
+    mate.vz=3
+    const receive=pass(s,[],code)!
+    expect(receive.slot).toBe(0)
+    expect(receive.z-mate.z).toBeGreaterThan(1)
+    const b={...s.ball}
+    let ticks=1
+    while(ticks<150 && b.x<receive.x) {stepBall(b);ticks++}
+    expect(distance(b,receive)).toBeLessThan(.22)
+    const estimated=(receive.z-mate.z)/mate.vz
+    expect(Math.abs(estimated-ticks/60)).toBeLessThan(2/60)
+  }
+})
+it('TC-B-05 the receiving bot closes on the committed through ball',()=>{
+  const s=setup(true),mate=s.players[0]!
+  const receive=pass(s,[],'KeyW')!
+  expect(receive.slot).toBe(0)
+  const start=distance(mate,receive)
+  for(let i=0;i<24;i++) stepPractice(s,neutral())
+  expect(start-distance(mate,receive)).toBeGreaterThan(1.5)
+  expect(mate.vx).toBeGreaterThan(1)
+})
+it('TC-B-06 excludes the keeper and honors the kickoff lock',()=>{
+  const s=setup()
+  s.players[6]!.x=-5
+  expect(pass(s,['ArrowDown'],'KeyA')).toBeUndefined()
+  expect(s.ball.vx).toBeLessThan(0)
+  expect(pass(practice('striker'))).toBeUndefined()
+})
+it('rejects runs beyond the touchline and uses the raw heading',()=>{
+  const s=setup()
+  Object.assign(s.players[0]!,{x:0,z:8.9,vz:4})
+  expect(pass(s,['ArrowRight'])).toBeUndefined()
+  expect(s.ball.vx).toBeCloseTo(0,9)
+  expect(s.ball.vz).toBeGreaterThan(0)
+})
+it('prefers the free corner for the configured seeded keeper read',()=>{
+  const s=setup()
+  Object.assign(s.players[2]!,{x:10,z:1,charge:.64,barValue:.8})
+  Object.assign(s.ball,{x:10.84,z:1})
+  s.players[7]!.z=1.3
+  s.difficulty='easy'
+  stepPractice(s,{...neutral(),shoot:true})
+  expect(s.players[2]!.swing!.assist!.z).toBeLessThan(0)
+})
+it('TC-B-07 diagonal input is frozen on press, opposite components cancel',()=>{
+  for(const code of ['KeyS','KeyA','KeyW']) {
+    const s=setup()
+    Object.assign(s.players[1]!,{x:6,z:-6})
+    expect(pass(s,['ArrowUp','ArrowLeft'],code)?.slot).toBe(1)
+    expect(s.ball.vx).toBeCloseTo(-s.ball.vz,8)
+  }
+  const a=setup()
+  expect(pass(a,['ArrowLeft','ArrowRight','ArrowUp'])?.slot).toBe(0)
+})
+
+function shot(z=0,aim={x:1,z:0},action?:Controls['action'],local=true,gauge=.8,x=10) {
+  const s=setup(),p=s.players[2]!
+  Object.assign(p,{x,z,charge:.64,barValue:gauge})
+  Object.assign(s.ball,{x:x+.8,z})
+  const cmd={...neutral(),shoot:true,aim,action}
+  if(local) stepPractice(s,cmd)
+  else stepSquads(s,[neutral(),neutral(),cmd,neutral(),neutral(),neutral()])
+  return p.swing!
+}
+it('TC-B-08 close shots pull both aim and depth inside the goal',()=>{
+  const a=shot(3)
+  expect(a.assist).toBeDefined()
+  expect(a.aim.z).toBeLessThan(0)
+  expect(a.lockedLift).toBeGreaterThan(1.1+.8*1.65)
+  expect(Math.abs(3+10*a.aim.z/a.aim.x)).toBeLessThanOrEqual(MOUTH-pitch.goalWidth*.15+1e-9)
+})
+it('TC-B-09 every accepted aim point respects the post margin',()=>{
+  let accepted=0
+  for(let z=-7;z<=7;z++) for(const dz of [-1,0,1]) {
+    const a=shot(z,{x:1,z:dz})
+    if(!a.assist) continue
+    accepted++
+    expect(a.assist.x).toBe(END)
+    expect(Math.abs(a.assist.z)).toBeLessThanOrEqual(MOUTH-pitch.goalWidth*.15)
+    expect(Math.abs(z+10*a.aim.z/a.aim.x)).toBeLessThanOrEqual(MOUTH-pitch.goalWidth*.15+1e-9)
+  }
+  expect(accepted).toBeGreaterThan(10)
+})
+it('TC-B-10 rejects more than 35 degrees, long shots, volley and locked kickoffs',()=>{
+  expect(shot(0,{x:0,z:1}).assist).toBeUndefined()
+  expect(shot(0,{x:1,z:0},undefined,true,.8,1).assist).toBeUndefined()
+  const s=setup()
+  s.players[2]!.x=10
+  Object.assign(s.ball,{x:10.8,y:.85,vy:1})
+  stepPractice(s,{...neutral(),shoot:true})
+  expect(s.players[2]!.swing?.kind).toBe('volley')
+  expect(s.players[2]!.swing?.assist).toBeUndefined()
+  const a=practice('striker')
+  stepPractice(a,{...neutral(),shoot:true})
+  expect(a.players[2]!.swing?.assist).toBeUndefined()
+})
+it('TC-B-11 curled shots change only depth',()=>{
+  for(const z of [-1,1]) {
+    const a=shot(1,{x:-1,z},'curl')
+    expect(a.assist?.weight).toBe(.15)
+    expect(a.aim).toEqual({x:1,z:0})
+    expect(a.side).toBe(z)
+    expect(a.lockedLift).not.toBeCloseTo(3.7,5)
+  }
+})
+it('TC-B-12 the bar still owns power and error, including outside yellow',()=>{
+  for(const gauge of [.42,.8,.94]) {
+    const a=shot(0,{x:1,z:0},undefined,true,gauge)
+    const bar=powerBarEval({seed:97},'stationary',gauge,1)
+    expect(a.lockedPower).toBe(bar.power)
+    expect(a.lockedAngle).toBe(bar.angleRad)
+  }
+  expect(Math.abs(shot(0,undefined,undefined,true,.94).lockedAngle!)).toBeGreaterThan(Math.abs(shot().lockedAngle!))
+})
+it('TC-B-13 zero assistance reproduces the original power, angle and pass',()=>{
+  const saved={...ASSIST.practice}
+  const before=setup()
+  pass(before)
+  try {
+    Object.assign(ASSIST.practice,{pass:0,shot:0,curl:0})
+    const a=shot(1)
+    expect(a.assist).toBeUndefined()
+    expect(a.aim).toEqual({x:1,z:0})
+    const original=powerBarEval({seed:97},'stationary',.8,1)
+    const kick=trajectory(setup(),a,{x:0,z:1})
+    expect(kick).toEqual({direction:{x:Math.cos(original.angleRad),z:Math.sin(original.angleRad)},power:31,lift:1.1+.8*1.65,spin:0})
+    const s=setup()
+    expect(pass(s)).toBeUndefined()
+    expect(s.ball).toEqual(before.ball)
+    expect(s.effect?.power).toBe(Math.sqrt(11.6*7.25+14))
+  } finally {Object.assign(ASSIST.practice,saved)}
+})
+it('TC-B-14 practice, match and PowerShot use their configured weights',()=>{
+  for(const local of [true,false]) {
+    const cfg=local?ASSIST.practice:ASSIST.match
+    expect(shot(0,undefined,undefined,local).assist?.weight).toBe(cfg.shot)
+    expect(shot(0,undefined,'power',local).assist?.weight).toBe(cfg.shot*.5)
+    expect(shot(0,undefined,'curl',local).assist?.weight).toBe(cfg.curl)
+    const s=setup()
+    s.players[0]!.z=2
+    const cmd={...neutral(),aim:{x:0,z:0},pass:true}
+    if(local) stepPractice(s,cmd)
+    else stepSquads(s,[neutral(),neutral(),cmd,neutral(),neutral(),neutral()])
+    const len=Math.hypot(8,2)
+    expect(s.ball.vz/s.ball.vx).toBeCloseTo((2/len*cfg.pass)/(1-cfg.pass+8/len*cfg.pass),9)
+  }
+})

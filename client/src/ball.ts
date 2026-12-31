@@ -1,7 +1,17 @@
+import { BALL, omegaY, speed, type Football } from '../../shared/physics.ts'
 import {
   AmbientLight, BufferGeometry, DirectionalLight, Float32BufferAttribute, IcosahedronGeometry,
   Mesh, MeshStandardMaterial, OrthographicCamera, Scene, Vector3, WebGLRenderer,
 } from 'three'
+
+const axis=new Vector3()
+export function rotateBall(mesh:Mesh,b:Football,dt:number) {
+  // In free flight, sidespin replaces the much faster ground rolling animation.
+  if (b.spin) mesh.rotateOnWorldAxis(axis.set(0,1,0),omegaY(b)*dt)
+  if ((!b.spin || !(b.y||b.vy)) && speed(b)) {
+    mesh.rotateOnWorldAxis(axis.set(b.vz,0,-b.vx).normalize(),speed(b)*dt/BALL)
+  }
+}
 
 // A truncated icosahedron, constructed from the oriented edges of the 20 triangles.
 export function football() {

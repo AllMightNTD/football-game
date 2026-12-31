@@ -1,8 +1,8 @@
 import { BALL, END, HZ, clamp, distance, shotSpeed, speed, type Football, type Point } from './physics.ts'
-import { POWER, POWER_BAR, draw, type PowerZone, type ShotBarKind } from './tuning.ts'
-import type { Controls, Player, Practice } from './training.ts'
+import { CURL, POWER, POWER_BAR, draw, type PowerZone, type ShotBarKind } from './tuning.ts'
+import type { Controls, KickInput, Player, Practice } from './training.ts'
 
-export const SHOT = { tapSeconds:.15, running:3, longRange:15, maxVolley:1.65, blend:.1, curl:.94, longCap:1.12 }
+export const SHOT = { tapSeconds:.15, running:3, longRange:15, maxVolley:1.65, blend:.1, longCap:1.12 }
 const shot=(contact:number,follow:number,recovery:number,multiplier:number,degrees=0)=>({
   contact,follow,recovery,multiplier,degrees,total:contact+follow+recovery,
 })
@@ -24,6 +24,8 @@ export type Style=keyof typeof timings
 export type Swing={
   kind:Style; frame:number; aim:Point; charge:number; side:number; height:number
   fixed?:boolean; controlled?:boolean; cpu?:number
+  assist?:Point & {weight:number}
+  stamp?:KickInput
   // Values locked once on key release so contact frame never re-reads input or re-rolls deviation.
   gauge?:number; zone?:PowerZone; lockedPower?:number; lockedAngle?:number; lockedLift?:number; missRisk?:number
 }
@@ -115,10 +117,10 @@ export function cancelPowerBar(p:Player,markCancelled=true) {
   p.barKind=undefined
 }
 
-export function begin(p:Player,b:Football,kind:Style,aim:Point,vertical=0,state?:{seed:number}) {
+export function begin(p:Player,b:Football,kind:Style,aim:Point,lateral=0,state?:{seed:number}) {
   const q=Math.hypot(aim.x,aim.z)
   const dir=q?{x:aim.x/q,z:aim.z/q}:{x:p.team?-1:1,z:0}
-  const side=vertical ? Math.sign(vertical)*(dir.x<0?-1:1) : (p.z<0?-1:1)
+  const side=lateral ? Math.sign(lateral)*(dir.x<0?-1:1) : kind==='curl'?CURL.defaultSide:(p.z<0?-1:1)
   const dt=timings[kind].contact/HZ
   const charge=p.charge
   const barVal=p.barValue
@@ -177,11 +179,14 @@ export function reaction(p:Player,kind:'whiff'|'blocked') {
 // the toe anchor both influence the shot, but the locked aiming vector dominates.
 export function trajectory(state:Practice,s:Swing,anchor:Point) {
   const t=timings[s.kind]
-  const spin=s.kind==='curl'?SHOT.curl*s.side:0
+  const curl=s.kind==='curl'
+  const spinFor=(power:number)=>curl?s.side*Math.min(CURL.maxSpin,power*CURL.spinPerPower):0
   const yaw=Math.atan2(anchor.x,anchor.z)*.10
   if (s.lockedPower!==undefined && s.cpu===undefined) {
     const power=s.lockedPower
-    const angle=-(.285+Math.max(0,26-power)*.012)*spin+(s.lockedAngle??0)-yaw*.5
+    // Mirror the seeded error about the attack axis for opposite curl sides.
+    const spin=spinFor(power)
+    const angle=curl?s.side*(s.lockedAngle??0):(s.lockedAngle??0)-yaw*.5
     const c=Math.cos(angle),sn=Math.sin(angle)
     const direction={x:s.aim.x*c-s.aim.z*sn,z:s.aim.z*c+s.aim.x*sn}
     const lift=s.lockedLift??(1.1+s.charge*1.65)
@@ -191,7 +196,8 @@ export function trajectory(state:Practice,s:Swing,anchor:Point) {
   const error=t.degrees?(draw(state)*2-1)*t.degrees*Math.PI/180:0
   const limit=t.degrees*Math.PI/180
   const yawError=limit ? clamp(error-yaw,-limit,limit) : -yaw
-  const angle=-(.285+Math.max(0,26-power)*.012)*spin+yawError
+  const spin=spinFor(power)
+  const angle=curl?error:yawError
   const c=Math.cos(angle),sn=Math.sin(angle)
   const direction={x:s.aim.x*c-s.aim.z*sn,z:s.aim.z*c+s.aim.x*sn}
   const lift=s.cpu?0:s.kind==='power'?4.4:s.kind==='chip'?6.9+1.3*s.charge:
