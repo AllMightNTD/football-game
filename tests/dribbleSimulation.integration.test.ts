@@ -55,6 +55,23 @@ it('runs one update per 60 Hz tick, moving 2.5 m per steady second even when dra
   sim.dispose()
 })
 
+it('prevents external writes from replaying a marker or steering the runner', async () => {
+  const { scene, animations } = await model()
+  const sim = createSimulation(scene, animations, set)
+  sim.tick(run)
+  expect(sim.hits.map(h => h.at)).toEqual([0])
+  expect(Reflect.set(sim.cursor, 'cycles', 0)).toBe(false)
+  expect(Reflect.set(sim.runner, 'x', 10)).toBe(false)
+  expect(Reflect.set(sim.runner.facing, 'x', 1)).toBe(false)
+  sim.tick(run)
+  expect(sim.hits).toHaveLength(0)
+  expect(sim.runner.x).toBeCloseTo(0)
+  sim.reset()
+  expect(Reflect.set(sim.cursor, 'action', 'CutLeft')).toBe(false)
+  expect(Reflect.set(sim.runner.facing, 'z', -1)).toBe(false)
+  sim.dispose()
+})
+
 it('uses the actual blended foot at the hit fraction and keeps the frame-zero target separate', async () => {
   const { scene, animations } = await model()
   const sim = createSimulation(scene, animations, set)
@@ -103,6 +120,7 @@ it('uses exported durations for rates, keeps the same stride across speed change
   const animator = makeAnimator(scene, animations, set)
   const length = animations.find(c => c.name === 'Dribble')!.duration
   animator.select('Dribble', 'normal', .5)
+  expect(Reflect.set(animator.cursor, 'cycles', 0)).toBe(false)
   expect(animator.step(2.1)[0]!.touch.foot).toBe('L')
   animator.select('Dribble', 'close', 0)
   animator.step(1.05)

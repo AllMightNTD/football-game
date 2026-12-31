@@ -5,7 +5,7 @@ import type { Mode } from '../../../shared/dribble/intent.ts'
 import type { ActionId, MotionSet } from '../../../shared/dribble/motion.ts'
 
 const blendSeconds = { close: .1, normal: .14, sprint: .2 }
-const idle = (): Cursor => ({ action: 'Idle', cycles: 0, epoch: 0 })
+const idle = (): Readonly<Cursor> => Object.freeze({ action: 'Idle', cycles: 0, epoch: 0 })
 
 export function makeAnimator(rig: Object3D, clips: AnimationClip[], set: MotionSet) {
   const mixer = new AnimationMixer(rig)
@@ -45,7 +45,7 @@ export function makeAnimator(rig: Object3D, clips: AnimationClip[], set: MotionS
 
   function select(id: ActionId, mode: Mode, phase: number) {
     if (cursor.action === id) return
-    cursor = selectCursor(cursor, id, phase)
+    cursor = Object.freeze(selectCursor(cursor, id, phase))
     // Reversing a fade must start from the actual mix, including a partially visible target.
     for (const layer of layers) layer.from = layer.action.getEffectiveWeight()
     const { action, clip } = byName[id]
@@ -70,7 +70,7 @@ export function makeAnimator(rig: Object3D, clips: AnimationClip[], set: MotionS
     const { action, meta, clip } = byName[cursor.action]
     const { hits, next } = advanceCursor(cursor, DT, clip.duration, action.timeScale, meta)
     mixer.update(DT)
-    cursor = next
+    cursor = Object.freeze(next)
     return hits
   }
 

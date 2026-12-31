@@ -33,7 +33,14 @@ function interpolate(out: Pose, a: Pose, b: Pose, t: number) {
   out.scale.lerpVectors(a.scale, b.scale, t)
 }
 
-const start = (): Runner => ({ ...origin(), facing: { x: 0, z: 1 } })
+type RunnerState = { readonly [K in keyof Runner]: Readonly<Runner[K]> }
+
+function freezeRunner(runner: Runner): RunnerState {
+  Object.freeze(runner.facing)
+  return Object.freeze(runner)
+}
+
+const start = () => freezeRunner({ ...origin(), facing: { x: 0, z: 1 } })
 
 export function createSimulation(rig: Object3D, clips: AnimationClip[], set: MotionSet) {
   const animator = makeAnimator(rig, clips, set)
@@ -70,7 +77,7 @@ export function createSimulation(rig: Object3D, clips: AnimationClip[], set: Mot
   function tick(intent: Intent) {
     snapshot()
     hits.length = 0
-    runner = moveRunner(runner, intent)
+    runner = freezeRunner(moveRunner(runner, intent))
     rig.position.set(runner.x, 0, runner.z)
     rig.rotation.y = Math.atan2(runner.facing.x, runner.facing.z)
     const mps = speed(runner)
