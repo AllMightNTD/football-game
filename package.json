@@ -15,6 +15,7 @@
     "dev": "node server/main.ts --dev",
     "check:blender": "node scripts/check-blender.ts",
     "check:rig": "node scripts/check-rig.ts",
+    "build:dribble": "node scripts/build-dribble.ts",
     "build:characters": "node scripts/build-characters.ts",
     "build:props": "node scripts/build-props.ts",
     "build:assets": "npm run build:characters && npm run build:props",
