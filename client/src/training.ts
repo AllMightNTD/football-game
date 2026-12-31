@@ -1,3 +1,6 @@
+import { options, skillHud } from './skillHud.ts'
+import { enableEffects } from './hud.ts'
+import { skills, type Skill } from '../../shared/skills.ts'
 import { calls } from '../../shared/futsal.ts'
 import { HZ, fixedClock } from '../../shared/physics.ts'
 import { teamNames, SLOT_ORDER, type RoomState } from '../../shared/protocol.ts'
@@ -7,7 +10,7 @@ import { pitchView } from './pitch.ts'
 import { POWER, fieldName, type Difficulty } from '../../shared/tuning.ts'
 import { keyboard } from './controls.ts'
 import { periods, timeText } from './periods.ts'
-import { readProfile, wasdSetting } from './profile.ts'
+import { practiceSkill, readProfile, wasdSetting } from './profile.ts'
 import type { LanSession } from './sync.ts'
 import './training.css'
 
@@ -36,7 +39,10 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
         </div>
         <div id="goal" role="status" hidden></div>
         <div id="network-notice" role="status" hidden></div>
-        <div id="skills"><strong></strong><span></span><i></i></div>
+        <div id="abilities">
+          <div id="skills"><canvas width="64" height="64"></canvas><strong></strong><span></span><i></i></div>
+          <div id="special"><canvas width="64" height="64"></canvas><strong></strong><span></span></div>
+        </div>
         <div id="call" role="status" hidden></div>
         <div class="match-bottom">
           <div id="active-player"><b></b><span></span></div>
@@ -58,6 +64,8 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
           <select id="scheme"><option value="classic">Mũi tên · E D S W A</option><option value="wasd">WASD · Shift Space X</option></select>
         </div>
         <div class="settings"><label for="level">Thủ môn AI</label><select id="level"><option value="easy">Dễ</option><option value="normal">Vừa</option><option value="hard">Khó</option></select></div>
+        <div class="settings"><label for="special-choice">Kỹ năng</label><select id="special-choice">${options}</select></div>
+        <small id="special-hint"></small>
         <div class="key-list"></div>
         <small class="camera-tip">Cuộn chuột để chỉnh khoảng cách. Dùng nút kính lúp để xem toàn sân.</small>
         ${lan ? `
@@ -80,6 +88,23 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
     const profile=await readProfile()
     const state = lan?.state ?? practice(profile.role)
     if (!lan) state.seed=Math.floor(Math.random()*0x7fffffff)
+    const picker=get<HTMLSelectElement>('#special-choice')
+    const loadout=lan ? lan.room.players.find(p=>p.slot===lan.slot)?.skill??'speedBurst' : await practiceSkill()
+    function selectSkill(name:Skill) {
+      picker.value=name
+      get('#special-hint').textContent=skills[name].hint+(lan?' · Thay đổi tại phòng chờ':'')
+      if (!lan) for (const p of state.players.slice(0,3)) {
+        p.skill=name
+        p.active=0
+      }
+    }
+    selectSkill(loadout)
+    picker.disabled=!!lan
+    picker.onchange=()=>{
+      const name=picker.value as Skill
+      selectSkill(name)
+      void practiceSkill(name)
+    }
     const level=get<HTMLSelectElement>('#level')
     level.disabled=!!lan
     level.value=lan?.room.difficulty ?? state.difficulty
@@ -165,6 +190,7 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
       releaseStick()
       for (const b of root.querySelectorAll('.held')) b.classList.remove('held')
     }
+    const abilities=skillHud(root,state,profile.audio)
     const skill=get('#skills'), skillName=get('#skills strong'), powerStatus=get('#skills span'), bar=get('#skills i')
     const call=get('#call'), foulCount=get('#match-line b')
     function draw(dt: number) {
@@ -191,6 +217,7 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
       const text=p.windup?'Lấy đà':state.setPiece?'Bóng chết':p.reload?(p.reload/HZ).toFixed(1)+' s':available?'Sẵn sàng':'Cần bóng'
       if (powerStatus.textContent!==text) powerStatus.textContent=text
       const progress=p.windup ? 1-p.windup/(POWER.windup*HZ) : 1-p.reload/(POWER.cooldown*HZ)
+      abilities.draw(wasd,progress)
       bar.style.transform='scaleX('+progress+')'
       skill.classList.toggle('winding',!!p.windup)
       const holder=state.players[state.heldBy]
@@ -261,6 +288,7 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
       if (dialog.open || lan?.clock.phase === 'result') return
       if (!lan) cancelAnimationFrame(frame)
       clearInput()
+      if (!lan) picker.disabled=state.players.slice(0,3).some(p=>p.rest>0)
       dialog.showModal()
     }
     function resume() {
@@ -273,7 +301,7 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
       clearInput()
       restart(state)
       state.fouls=[0,0]
-      for (const p of state.players) p.reload=0
+      for (const p of state.players) p.rest=p.reload=0
       previous = 0
       draw(0)
     }
@@ -324,6 +352,8 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
     if (!lan) get('#reset-ball').onclick = reset
     function down(code: string) {
       if (state.pause || dialog.open || (lan && !lan.running)) return
+      if (profile.audio) enableEffects()
+      if (code===(wasd?'KeyY':'KeyR')) abilities.attempt()
       controls.down(code)
     }
     function up(code: string, cancel = false) {

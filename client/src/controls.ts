@@ -3,7 +3,7 @@ import { inReach, neutral, type Practice } from '../../shared/training.ts'
 const arrows = ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown']
 const letters = ['KeyA','KeyD','KeyW','KeyS']
 const codes = new Set([...arrows,...letters,'ShiftLeft','ShiftRight','KeyC','KeyQ','KeyZ','KeyE',
-  'Space','KeyX','KeyB','KeyP','KeyF','KeyR','KeyV','KeyT','KeyG'])
+  'Space','KeyX','KeyB','KeyY','KeyP','KeyF','KeyR','KeyV','KeyT','KeyG'])
 
 export function keyboard(state: Practice, lan: boolean, reset: () => void, wasd: boolean) {
   const keys = new Set<string>()
@@ -16,6 +16,7 @@ export function keyboard(state: Practice, lan: boolean, reset: () => void, wasd:
     const axis = scheme.indexOf(code)
     if (axis >= 0) return ['left','right','up','down'][axis]!
     if (code === (wasd ? 'KeyP' : 'KeyF')) return 'power'
+    if (code === (wasd?'KeyY':'KeyR')) return 'skill'
     if (code === 'KeyQ') return 'chip'
     if (code === 'KeyZ') return 'curl'
     if (code === 'KeyB') return 'reset'
@@ -28,6 +29,7 @@ export function keyboard(state: Practice, lan: boolean, reset: () => void, wasd:
     const k = key(code)
     if (keys.has(k)) return
     keys.add(k)
+    if (k==='skill') {input.action='skill';return}
     if (k === 'reset' && !lan) { reset(); return }
     if (k === 'shoot') {
       finish = keys.has('chip') ? 'chip' : keys.has('curl') ? 'curl' : undefined
@@ -79,7 +81,7 @@ export function keyboard(state: Practice, lan: boolean, reset: () => void, wasd:
       [wasd?'F':'W','Chọc khe'],[wasd?'R':'A','Chuyền bổng'],['Esc','Phím']]
     const defense = [list[0]!,list[1]!,[shot,'Áp sát'],[wasd?'T':'Space','Tắc bóng'],
       [wasd?'G':'A','Xoạc'],lan || state.bots ? [wasd?'E':'C','Rê sát chân'] : [wasd?'C':'S','Đổi người'],list[6]!]
-    const more = [[wasd?'Space + P':'D + F','PowerShot'],['Z + '+shot,'Cứa lòng'],['Q + '+shot,'Lốp bóng'],
+    const more = [[wasd?'Y':'R','Kỹ năng đã chọn'],[wasd?'Space + P':'D + F','PowerShot'],['Z + '+shot,'Cứa lòng'],['Q + '+shot,'Lốp bóng'],
       [shot+' → '+pass,'Giả sút'],[wasd?'V + hướng':'Shift + hướng','Đảo hướng'],
       [wasd?'E':'C','Rê sát chân'],[shot,'Áp sát khi thủ'],[wasd?'T':'Space','Tắc bóng'],
       [wasd?'G':'A','Xoạc khi thủ'],[wasd?'Q + F':'Q + W','Chọc khe bổng']]

@@ -73,6 +73,7 @@ test('two PC browsers start a LAN match, control opposite players, reconnect and
     await expect(page.locator('#roster [data-slot="2"] button')).toBeVisible()
     await page.locator('#roster [data-slot="2"] button').click()
     await expect(page.locator('#roster .mine')).toHaveAttribute('data-slot','2')
+    await guest.locator('#room-skill').selectOption('diveTackle')
     await page.locator('#difficulty').selectOption('hard')
     await expect(guest.locator('#difficulty')).toHaveValue('hard')
     await guest.locator('#ready').click()
@@ -88,6 +89,7 @@ test('two PC browsers start a LAN match, control opposite players, reconnect and
       await expect(p.locator('.touch-pad')).toBeHidden()
       await expect(p.locator('.bindings')).toBeVisible()
     }
+    await expect(guest.locator('#special')).toContainText('Bay người')
     await expect(page.locator('#match-line')).toContainText('Tuấn')
     await expect(page.locator('#level')).toHaveValue('hard')
     await expect(page.locator('#active-player')).toContainText('Minh')

@@ -159,6 +159,12 @@ export class Rooms {
       current?.room.match?.submit(current.player.slot,message)
       return
     }
+    if (message.type==='skill') {
+      if (!current || current.room.match) return peer.send({type:'error',reason:'unavailable'})
+      current.player.skill=message.value
+      current.player.ready=false
+      return this.broadcast(current.room)
+    }
     if (message.type === 'position' || message.type === 'swap') {
       if (!current) return peer.send({type:'error',reason:'invalid'})
       return this.position(current,message)
@@ -182,6 +188,7 @@ export class Rooms {
           return peer.send({ type:'error', reason:'notReady' })
         }
         room.match = new Match(room.seats.map(s => s.player.slot))
+        for (const {player:p} of room.seats) room.match.state.players[p.slot]!.skill=p.skill??'speedBurst'
         room.match.state.difficulty=room.difficulty ?? 'normal'
         room.match.state.seed=randomInt(1,0x7fffffff)
       } else if (message.type === 'stop') {

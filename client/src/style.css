@@ -251,7 +251,7 @@ input, select {
 .lineup-guide span { font-size: 13px; color: #c6dce6; }
 .lineup-guide { gap: 8px; flex-wrap: wrap; }
 .lineup-guide label { margin: 0; font-size: 12px; }
-#difficulty { width: auto; padding: 6px 9px; margin-left: 3px; color: var(--gold); }
+#difficulty, #room-skill { width: auto; padding: 6px 9px; margin-left: 3px; color: var(--gold); }
 #swap-box {
   display: flex; align-items: center; gap: 8px; padding: 10px 12px;
   background: #ffca3212; border-radius: 10px; font-size: 13px;
@@ -426,3 +426,4 @@ input, select {
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }
+#room-skill { max-width:180px; font-size:12px; }

@@ -1,3 +1,4 @@
+import { skillFX } from './skillFX.ts'
 import { netMotion } from './net.ts'
 import {
   BufferAttribute, DirectionalLight, HemisphereLight, InstancedMesh, MathUtils, Mesh, PerspectiveCamera, SkinnedMesh,
@@ -107,6 +108,7 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
   scene.add(ball,contact)
   const ctx = overlay.getContext('2d')!
   const drawKick = kickFX(ctx)
+  const drawSkills=skillFX(ctx)
   let width = 0, height = 0, positionX = 0, positionZ = 0
   const marker = new Vector3()
   const axis = new Vector3()
@@ -273,6 +275,7 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
       ctx.fillRect(head.x-29,head.y-21,58*state.charge/1.3,5)
     }
     ctx.restore()
+    drawSkills(state,project,width/span)
     drawKick(state,project,width/span)
     if (close || portrait) {
       const w = Math.min(154,width*.31), h = w*.5

@@ -1,3 +1,4 @@
+import { choices, type Skill } from './skills.ts'
 import { z } from 'zod'
 import type { Practice } from './training.ts'
 import { techniques } from './training.ts'
@@ -34,6 +35,7 @@ export const clientMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('join'), code: z.string().regex(ROOM_CODE), name: playerName }),
   z.object({ type: z.literal('resume'), token: z.uuid() }),
   z.object({ type: z.literal('ready'), value: z.boolean() }),
+  z.strictObject({type:z.literal('skill'),value:z.enum(choices)}),
   z.strictObject({type:z.literal('difficulty'), value:z.enum(['easy','normal','hard'])}),
   z.strictObject({ type:z.literal('position'), slot:z.number().int().min(0).max(CAPACITY-1), occupant:z.uuid().optional() }),
   z.strictObject({ type:z.literal('swap'), request:z.uuid(), accept:z.boolean() }),
@@ -46,6 +48,7 @@ export const clientMessage = z.discriminatedUnion('type', [
 export type ClientMessage = z.infer<typeof clientMessage>
 
 export interface Player {
+  skill?: Skill
   id: string
   slot: number
   name: string

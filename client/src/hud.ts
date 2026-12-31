@@ -30,3 +30,27 @@ export function clickSound() {
     source.stop(now + 0.1)
   } catch { /* Controls remain usable when audio is blocked. */ }
 }
+
+// Resume under the input gesture. The one-shot itself follows server acknowledgement.
+export function enableEffects() {
+  try {
+    context ??= new AudioContext()
+    if (context.state==='suspended') void context.resume().catch(()=>{})
+  } catch { /* Unsupported audio must not block controls. */ }
+}
+
+export function skillSound(name:'power'|'speedBurst'|'dribbleMagnet'|'diveTackle') {
+  if (!context || context.state!=='running') return
+  const [start,end,time]=({
+    power:[190,37,.28],speedBurst:[140,960,.17],dribbleMagnet:[680,310,.21],diveTackle:[94,28,.22],
+  } as const)[name]
+  const at=context.currentTime,volume=context.createGain(),sweep=context.createOscillator()
+  sweep.type=name==='diveTackle'?'sawtooth':'triangle'
+  sweep.frequency.setValueAtTime(start,at)
+  sweep.frequency.exponentialRampToValueAtTime(end,at+time)
+  volume.gain.setValueAtTime(0,at)
+  volume.gain.linearRampToValueAtTime(name==='power'?.15:.065,at+.009)
+  volume.gain.exponentialRampToValueAtTime(.0001,at+time)
+  sweep.connect(volume).connect(context.destination)
+  sweep.start(at);sweep.stop(at+time)
+}

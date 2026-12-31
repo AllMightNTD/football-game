@@ -184,6 +184,7 @@ Bộ phím mặc định dùng các thao tác quen thuộc của [FC Online](htt
 | --- | --- | --- |
 | ← ↑ ↓ → | W A S D | Chọn hướng chạy hoặc hướng sút. Giữ hai phím để chạy chéo. |
 | E | Shift | Tăng tốc. |
+| R | Y | Kích hoạt kỹ năng đã chọn trước trận. |
 | D + F | Space + P | PowerShot khi kiểm soát bóng. Lấy đà 0,45 giây, hồi 12 giây. |
 | D | Space | Giữ để lấy lực tối đa trong 1,3 giây rồi thả để sút. Khi ở xa bóng, giữ để áp sát. |
 | Z + D | Z + Space | Cứa lòng. |
@@ -245,6 +246,27 @@ Trong [phòng chờ](./assets/previews/futsal-lan-lobby.png), mỗi đội có b
 Trình duyệt gửi lệnh LAN độc lập với nhịp vẽ, giới hạn tốc độ vẽ khi nghỉ và tự điều chỉnh độ phân giải cảnh 3D khi máy chậm. Chữ và bảng tỉ số giữ nguyên độ nét. Các phím **↑ ↓ ← →**, **E**, **D**, **S**, **A**, **W** và các tổ hợp của sân tập vẫn dùng được trong hai hiệp. Không nhận lệnh trong thời gian đếm ngược, nghỉ hoặc ăn mừng. Sân tập tiếp tục cho phép chơi tự do.
 
 Chạy `npm run test:match` để mở máy chủ WebSocket tạm trên cổng riêng và chạy sáu kết nối trên cùng máy trong khoảng 6 phút 25 giây. Bài thử so sánh từng bản tin trận đấu, kiểm tra tỉ số hai hiệp và xác nhận cả sáu cùng trở về phòng. Chạy `npm run test:ui -- --workers=1` sau khi build để kiểm tra giao diện Chromium. Bài thử màn hình kết quả tua mô phỏng theo nhịp để giảm thời gian chờ.
+
+## Bước 9 · Kỹ năng và hiệu ứng anime
+
+Ảnh chụp trong trình duyệt PC · [PowerShot](./assets/previews/step9-power.png) · [Tăng tốc](./assets/previews/step9-speed.png) · [Lướt bóng](./assets/previews/step9-magnet.png) · [Bay người](./assets/previews/step9-dive.png)
+
+**D + F** vẫn dùng để sút PowerShot. Mỗi người chọn thêm một kỹ năng từ danh sách **Kỹ năng** ở phòng chờ LAN rồi nhấn **R** trong trận. Đổi lựa chọn sẽ hủy sẵn sàng của riêng bạn. Máy chủ khóa lựa chọn khi bắt đầu và duy trì theo vị trí kể cả khi kết nối lại. Nếu dùng WASD, bấm **Y** để dùng kỹ năng và **Space + P** để sút PowerShot.
+
+Trên sân tập, mở **Esc → Kỹ năng**, chọn rồi nhấn **Tiếp tục**. Trình duyệt lưu lựa chọn tập luyện bằng IndexedDB. Trong thời gian hồi chiêu, dùng **B** đặt lại sân tập trước khi đổi. Thanh kỹ năng ở góc trái hiển thị phím, thời gian còn lại và vòng hồi chiêu.
+
+| Kỹ năng | Khi nào dùng | Tác dụng | Hồi |
+|---|---|---|---|
+| Tăng tốc | Giữ hướng chạy, nhấn R | Tốc độ tối đa 11,7 m/s trong 2 giây, vệt sáng xanh lam | 10 s |
+| Lướt bóng | Kiểm soát bóng thấp, nhấn R | Bóng bám chân 1,5 giây, sáng xanh ngọc. Chuyền, sút hoặc bị đoạt bóng sẽ kết thúc sớm | 8 s |
+| Bay người | Bóng thấp trong tầm 4 m, nhấn R | Lao theo hướng bóng trong 0,3 giây, tạo bụi và sóng xung kích. Va vào đối thủ trước bóng có thể bị thổi phạt | 9 s |
+| PowerShot | D + F khi có bóng | Lấy đà 0,45 giây, lực ×1,3, sai số ±4°, vệt tím và rung nhẹ khi sút | 12 s |
+
+Thời gian hồi của kỹ năng R tính từ khi kích hoạt. PowerShot bắt đầu hồi khi bóng rời chân. Hai bộ đếm độc lập, giữ qua giao bóng và được đặt lại ở trận mới. Nhấn **R** khi chưa đủ điều kiện sẽ làm ô kỹ năng lóe đỏ. Tùy chọn giảm chuyển động trong hệ điều hành giới hạn hiệu ứng và tắt rung. Công tắc âm thanh ở sảnh áp dụng cho âm thanh kích hoạt. Rung thiết bị phụ thuộc trình duyệt và phần cứng.
+
+[Thông số và điều kiện](./shared/skills.ts) · [Mô phỏng](./shared/training.ts) · [Hiệu ứng sân](./client/src/skillFX.ts) · [HUD](./client/src/skillHud.ts) · [Kiểm thử](./tests/skills.test.ts)
+
+Chạy `npm test -- tests/skills.test.ts` để kiểm tra thời lượng, mất bóng, tắc bóng, khóa lựa chọn và trạng thái gửi tới hai người chơi. Chạy `npm run build` rồi `npm run test:ui -- tests/training.spec.ts tests/lan.spec.ts --workers=1` để kiểm tra điều khiển trực tiếp.
 
 ## Cấu trúc dự án
 
@@ -316,4 +338,4 @@ Thay `<PID>` bằng mã tiến trình của server được kiểm tra. Không c
 
 ## Phạm vi tiếp theo
 
-Bản futsal đã có PowerShot và lưới rung. Các bước sau bổ sung tùy chỉnh phím và replay. [Tranh menu](./client/public/ha-noi.png) được tạo bằng ImageGen tích hợp. [Prompt gốc](./assets/menu/imagegen.md) được lưu cùng dự án.
+Bước 9 đã có ba kỹ năng lựa chọn, PowerShot và lưới rung. Các bước sau bổ sung tùy chỉnh phím và replay. [Tranh menu](./client/public/ha-noi.png) được tạo bằng ImageGen tích hợp. [Prompt gốc](./assets/menu/imagegen.md) được lưu cùng dự án.

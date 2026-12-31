@@ -7,18 +7,31 @@
   content: ''; pointer-events: none;
   background: linear-gradient(#05192eb5, transparent 17%, transparent 81%, #041a30bd);
 }
-#skills, #call {
+#call {
   position:absolute; background:#061d30ee; color:#fff; font-size:12px; font-weight:700;
   border:1px solid #bacfff48; border-radius:10px; padding:10px 13px;
 }
-#skills { bottom:calc(12px + max(18px, env(safe-area-inset-bottom)) + 46px); left:var(--side); overflow:hidden; }
-#skills span { color:#9fe5ff; margin-left:12px; font-variant-numeric: tabular-nums; }
+#abilities { position:absolute; bottom:76px; left:var(--side); display:flex; gap:7px; pointer-events:auto; }
+#skills,#special {
+  --accent:#df9dff; position:relative; display:grid; grid-template-columns:34px auto;
+  grid-template-rows:18px 17px; align-items:center; column-gap:9px; min-width:156px;
+  background:linear-gradient(110deg,#071728f5,#0c2539ee); border:1px solid #b2d6ef55;
+  border-radius:10px; color:white; padding:8px 13px 8px 10px; overflow:hidden; font-size:12px;
+}
+#abilities canvas { grid-row:1/3; width:34px; height:34px; }
+#abilities span { font-variant-numeric:tabular-nums; font-size:11px; color:var(--accent); font-weight:700; }
+#special.using { border-color:var(--accent); box-shadow:0 0 13px #22ccff55; }
+#special.denied { border-color:#ff866c; background:#5f232a; }
+#special-hint { display:block; color:#8fe4ff; margin:6px 0 14px; font-weight:700; }
 #skills i { position:absolute; inset:auto 0 0; height:3px; transform-origin:left; background:#c886ff; }
 #skills.winding { background:#6422a4; box-shadow:0 0 20px #b16aff99; }
 #call { left:50%; transform:translateX(-50%); bottom:102px; color:#ffdf63; text-align:center; }
-#game:is([data-phase=interval],[data-phase=result],[data-phase=countdown]) :is(#skills,#call) { display:none; }
+#game:is([data-phase=interval],[data-phase=result],[data-phase=countdown]) :is(#abilities,#call) { display:none; }
 @media(max-width:900px), (max-height:540px) {
-  #skills { top:62px; bottom:auto; font-size:10px; padding:7px; }
+  #abilities { top:58px; bottom:auto; flex-direction:column; gap:4px; }
+  #skills,#special { min-width:119px; font-size:10px; padding:4px 6px; grid-template-columns:22px auto; grid-template-rows:14px 14px; column-gap:5px; }
+  #abilities canvas { width:22px; height:22px; }
+  #abilities span { font-size:9px; }
   #call { bottom:113px; width:max-content; max-width:90vw; }
 }
 #world { background: #102c39; }
@@ -259,6 +272,6 @@
   #match-line { top:calc(var(--top) + 42px); font-size:10px; }
 }
 @media (max-width:680px) {
-  #skills { top:133px; }
+  #abilities { top:133px; }
   #match-line { top:calc(var(--top) + 91px); }
 }

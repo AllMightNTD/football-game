@@ -1,3 +1,5 @@
+import { options } from './skillHud.ts'
+import { skills, type Skill } from '../../shared/skills.ts'
 import { CAPACITY, ROOM_CODE, SLOT_ORDER, playerName, type RoomState } from '../../shared/protocol.ts'
 import { LanSession } from './sync.ts'
 import { icon } from './icons.ts'
@@ -44,7 +46,7 @@ const template = `
       </div>
       <div class="lineup-guide"><strong>Chọn vị trí</strong>
         <label>Thủ môn AI <select id="difficulty"><option value="easy">Dễ</option><option value="normal">Vừa</option><option value="hard">Khó</option></select></label>
-        <span>2 hiệp × 3 phút</span></div>
+        <label>Kỹ năng <select id="room-skill">${options}</select></label></div>
       <div class="team-head"><span>Đội đỏ →</span><span>← Đội xanh</span></div>
       <ol id="roster" aria-label="Đội hình"></ol>
       <div id="swap-box" hidden>
@@ -300,6 +302,7 @@ export async function showLobby(root: HTMLElement) {
       name.title = name.textContent
       const role = document.createElement('small')
       role.textContent = position + (player && player.id === room.players[0]?.id ? ' · Chủ phòng' : '')
+      if (player) role.title=skills[player.skill??'speedBurst'].hint
       if (!player) line.classList.add('empty')
       else {
         label.textContent = !player.online ? 'Mất mạng' : player.ready ? 'Sẵn sàng' : 'Đã vào'
@@ -340,7 +343,12 @@ export async function showLobby(root: HTMLElement) {
       button('accept').onclick = () => reply(true)
       button('decline').onclick = () => reply(false)
     }
-    const ready = room.players.find(player => player.id === userId)?.ready
+    const mine=room.players.find(player=>player.id===userId)
+    const ready=mine?.ready
+    const picker=get<HTMLSelectElement>('#room-skill')
+    picker.value=mine?.skill??'speedBurst'
+    picker.disabled=!!room.match
+    picker.onchange=()=>link.send({type:'skill',value:picker.value as Skill})
     const host = room.players[0]?.id === userId
     const level=get<HTMLSelectElement>('#difficulty')
     level.value=room.difficulty ?? 'normal'
@@ -436,7 +444,7 @@ export async function showLobby(root: HTMLElement) {
       <li>Bạn bè cùng mạng quét QR hoặc mở địa chỉ LAN, chọn <b>Vào phòng</b> và nhập mã 4 số.</li>
       <li>Chọn vị trí trống ở đội Đỏ hoặc Xanh. Muốn đổi chỗ với bạn, chọn tên họ để gửi đề nghị.</li>
       <li>Mỗi người nhấn <b>Sẵn sàng</b>. Chủ phòng nhấn <b>Bắt đầu</b>. Máy chơi các vị trí còn trống.</li>
-    </ol><p>Đội Đỏ giao bóng trước. Hai hiệp, mỗi hiệp 3 phút, nghỉ 10 giây. Đội Xanh giao bóng hiệp hai. Sau trận, cả phòng về sảnh chờ.</p><p>Di chuyển bằng phím mũi tên, E tăng tốc, S chuyền, W chọc khe, A chuyền bổng. Giữ D lấy lực rồi thả để sút. Nhấn D + F khi có bóng để sút PowerShot. Mỗi đội có 3 cầu thủ và 1 thủ môn máy. Trong trận LAN, mỗi người điều khiển một cầu thủ. Nhấn Esc để xem tổ hợp phím hoặc đổi sang WASD.</p>`)
+    </ol><p>Đội Đỏ giao bóng trước. Hai hiệp, mỗi hiệp 3 phút, nghỉ 10 giây. Đội Xanh giao bóng hiệp hai. Sau trận, cả phòng về sảnh chờ.</p><p>Di chuyển bằng phím mũi tên, E tăng tốc, S chuyền, W chọc khe, A chuyền bổng. Giữ D lấy lực rồi thả để sút. Nhấn D + F khi có bóng để sút PowerShot. Chọn một kỹ năng ở phòng chờ, bấm R để dùng trong trận. Mỗi đội có 3 cầu thủ và 1 thủ môn máy. Trong trận LAN, mỗi người điều khiển một cầu thủ. Nhấn Esc để xem tổ hợp phím hoặc đổi sang WASD.</p>`)
   button('lan').onclick = status.onclick = () => showLink()
   button('create').onclick = () => {
     pending = link.send({ type: 'create', name: profile.name })

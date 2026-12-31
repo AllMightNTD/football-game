@@ -24,6 +24,7 @@ export function hold(s:Practice, team:Team) {
   if (s.restricted!==6+team) s.restricted=-1
   s.heldBy=s.lastTouch=6+team
   s.dribbler=-1
+  for (const actor of s.players) if (actor.skill==='dribbleMagnet') actor.active=0
   s.effect=undefined
   Object.assign(s.ball,{x:p.x+p.facing.x*.3,z:p.z,y:.76,vy:0,vx:0,vz:0,spin:0,powered:false})
 }
