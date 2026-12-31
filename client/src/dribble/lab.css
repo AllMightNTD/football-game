@@ -64,6 +64,16 @@
 #lab .lab-owner { display: block; margin: 6px 0; font-size: 18px; }
 #lab[data-owner="Controlled"] .lab-owner { color: #70eab7; }
 #lab .lab-tip { color: #c0d5de; font-size: 13px; }
+#lab canvas.lab-debug { z-index: 0; pointer-events: none; }
+#lab .lab-debug-panel { border-top: 1px solid #ffffff38; margin-top: 14px; padding-top: 12px; }
+#lab .lab-debug-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 8px 0; }
+#lab .lab-debug-controls button {
+  padding: 6px 8px; border-radius: 6px; border: 1px solid #ffffff38;
+  background: #254053; color: #eef7fa; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
+}
+#lab .lab-debug-controls button:hover:not(:disabled) { background: var(--gold); color: var(--ink); }
+#lab .lab-debug-controls button:disabled { opacity: .45; cursor: default; }
+#lab .lab-trace { font-size: 11px; line-height: 1.5; color: #c0d5de; white-space: pre-line; }
 #lab .lab-keys, #lab .lab-message {
   position: absolute;
   left: 50%;

@@ -8,7 +8,7 @@ import { moveRunner, type Runner } from '../../../shared/dribble/movement.ts'
 import { blendModeFor, canCut, chooseTransition, initialTransition, isCutAction, movementIntent, type Transition } from '../../../shared/dribble/transitions.ts'
 import type { Hit } from '../../../shared/dribble/events.ts'
 import type { Intent } from '../../../shared/dribble/intent.ts'
-import type { MotionSet } from '../../../shared/dribble/motion.ts'
+import type { ActionId, Foot, MotionSet, Vec3 } from '../../../shared/dribble/motion.ts'
 import { makeAnimator } from './animation.ts'
 import { makeFeet } from './feet.ts'
 
@@ -47,23 +47,46 @@ function freezeRunner(runner: Runner): RunnerState {
 
 const start = () => freezeRunner({ ...origin(), facing: { x: 0, z: 1 } })
 
-export type SimulationOptions = {
+export type TraceRow = {
+  tick: number
+  action: ActionId
+  phase: number
+  foot?: Foot
+  planId?: number
+  markers: number
+  impulses: number
+  reason: string
+  owner: Possession
+  ball: Vec3
+  shoe?: Vec3
+  plant?: Vec3
+  predicted?: Vec3
+}
+
+export type SimulationFixture = { action: ActionId, rate: number }
+export type SimulationOptions = SimulationFixture | {
   start?: { x?: number, z?: number, facing?: Point }
+  fixture?: SimulationFixture
+  blendSeconds?: number
 }
 
 export function createSimulation(rig: Object3D, clips: AnimationClip[], set: MotionSet, options?: SimulationOptions) {
+  const fixture = options && 'action' in options ? options : options?.fixture
+  const startOption = options && 'start' in options ? options.start : undefined
+  const blendOverride = options && 'blendSeconds' in options ? options.blendSeconds : undefined
   const initialRunner = () => {
-    const f = options?.start?.facing ?? { x: 0, z: 1 }
+    const f = startOption?.facing ?? { x: 0, z: 1 }
     const len = Math.hypot(f.x, f.z) || 1
     return freezeRunner({
       ...origin(),
-      x: options?.start?.x ?? 0,
-      z: options?.start?.z ?? 0,
+      x: startOption?.x ?? 0,
+      z: startOption?.z ?? 0,
       facing: { x: f.x / len, z: f.z / len },
     })
   }
   const feet = makeFeet(rig, set)
   const animator = makeAnimator(rig, clips, set)
+  if (fixture) animator.select(fixture.action, 'normal', 0, 0)
   let runner = initialRunner()
   rig.position.set(runner.x, 0, runner.z)
   rig.rotation.y = Math.atan2(runner.facing.x, runner.facing.z)
@@ -116,7 +139,7 @@ export function createSimulation(rig: Object3D, clips: AnimationClip[], set: Mot
   }
 
   const hits: Sample[] = []
-  function tick(intent: Intent) {
+  function tick(intent: Intent): TraceRow {
     snapshot()
     hits.length = 0
     // Coast to a stop after the last playable straight pass. A turn or retreat
@@ -124,88 +147,106 @@ export function createSimulation(rig: Object3D, clips: AnimationClip[], set: Mot
     if (intent.dir.z * touchline > .999) intent = { ...intent, dir: { x: 0, z: 0 } }
     else if (intent.dir.x || intent.dir.z) touchline = 0
     const { facing } = runner
-    let desired = chooseTransition(animator.cursor, intent, runner, owner, set, transition)
-    const paced = movementIntent(desired.action, desired.action === animator.cursor.action ? animator.cursor.cycles : 0,
-      intent, set, owner, desired.cut)
-    const next = moveRunner(runner, steer(paced))
-    // Re-check Idle threshold on post-movement speed.
-    if (!isCutAction(desired.action) && desired.action !== 'SprintStart') {
-      desired = chooseTransition(animator.cursor, intent, next, owner, set, transition)
-    }
-    // Only enter SprintStart when the frame-12 push can actually reach the ball and solve the chase.
-    if (desired.action === 'SprintStart' && animator.cursor.action !== 'SprintStart') {
-      const probe = { action: 'SprintStart' as const, epoch: animator.cursor.epoch + 1, cycles: 0 }
-      const feasible = !released && planTouch(time, time, next, intent, ball, probe, set,
-        animator.rateAt, desired.after, desired.afterPhase, obstacles)
-      if (!feasible) {
-        desired = {
-          state: 'Dribble', action: 'Dribble', phase: animator.cursor.cycles % 1,
-          after: 'Dribble', afterPhase: 0, committed: false,
+    let next: Runner
+    if (fixture) {
+      next = moveRunner(runner, intent)
+      transition = {
+        state: fixture.action === 'Idle' ? 'Idle' : 'Dribble',
+        action: fixture.action,
+        phase: animator.cursor.cycles % 1,
+        after: fixture.action,
+        afterPhase: 0,
+        committed: false,
+      }
+    } else {
+      let desired = chooseTransition(animator.cursor, intent, runner, owner, set, transition)
+      const paced = movementIntent(desired.action, desired.action === animator.cursor.action ? animator.cursor.cycles : 0,
+        intent, set, owner, desired.cut)
+      next = moveRunner(runner, steer(paced))
+      // Re-check Idle threshold on post-movement speed.
+      if (!isCutAction(desired.action) && desired.action !== 'SprintStart') {
+        desired = chooseTransition(animator.cursor, intent, next, owner, set, transition)
+      }
+      // Only enter SprintStart when the frame-12 push can actually reach the ball and solve the chase.
+      if (desired.action === 'SprintStart' && animator.cursor.action !== 'SprintStart') {
+        const probe = { action: 'SprintStart' as const, epoch: animator.cursor.epoch + 1, cycles: 0 }
+        const feasible = !released && planTouch(time, time, next, intent, ball, probe, set,
+          animator.rateAt, desired.after, desired.afterPhase, obstacles)
+        if (!feasible) {
+          desired = {
+            state: 'Dribble', action: 'Dribble', phase: animator.cursor.cycles % 1,
+            after: 'Dribble', afterPhase: 0, committed: false,
+          }
         }
       }
-    }
-    // Only enter CutLeft/CutRight when the support foot matches, predicted shoe reaches the ball, and exit roll solves.
-    if (isCutAction(desired.action) && animator.cursor.action !== desired.action && desired.cut) {
-      const cutAction = desired.action
-      const cutMeta = set.clips[cutAction]
-      const plant = cutMeta.footLocks[0]!.foot
-      const touch = cutMeta.contacts[0]!
-      const contactDelay = Math.round(touch.phase * (cutMeta.endFrame - cutMeta.startFrame))
-      let projected = next
-      for (let d = 1; d < contactDelay; d++) {
-        projected = moveRunner(projected, { dir: desired.cut.entryFacing, mode: 'close' })
-      }
-      const bAt = predictRoll(ball, contactDelay, obstacles)
-      const f = projected.facing
-      const shoe: [number, number, number] = [
-        projected.x + f.x * touch.shoe[2] + f.z * touch.shoe[0],
-        touch.shoe[1],
-        projected.z + f.z * touch.shoe[2] - f.x * touch.shoe[0],
-      ]
-      const probe = { action: cutAction, epoch: animator.cursor.epoch + 1, cycles: 0 }
-      const ok = !!bAt && !released && canCut(desired.cut.side, plant, bAt, shoe)
-        && !!planTouch(time, time, next, intent, ball, probe, set, animator.rateAt,
-          desired.after, desired.afterPhase, obstacles, desired.cut)
-      if (!ok) {
-        desired = {
-          state: 'Dribble', action: 'Dribble', phase: animator.cursor.cycles % 1,
-          after: 'Dribble', afterPhase: 0, committed: false,
+      // Only enter CutLeft/CutRight when the support foot matches, predicted shoe reaches the ball, and exit roll solves.
+      if (isCutAction(desired.action) && animator.cursor.action !== desired.action && desired.cut) {
+        const cutAction = desired.action
+        const cutMeta = set.clips[cutAction]
+        const plant = cutMeta.footLocks[0]!.foot
+        const touch = cutMeta.contacts[0]!
+        const contactDelay = Math.round(touch.phase * (cutMeta.endFrame - cutMeta.startFrame))
+        let projected = next
+        for (let d = 1; d < contactDelay; d++) {
+          projected = moveRunner(projected, { dir: desired.cut.entryFacing, mode: 'close' })
+        }
+        const bAt = predictRoll(ball, contactDelay, obstacles)
+        const f = projected.facing
+        const shoe: [number, number, number] = [
+          projected.x + f.x * touch.shoe[2] + f.z * touch.shoe[0],
+          touch.shoe[1],
+          projected.z + f.z * touch.shoe[2] - f.x * touch.shoe[0],
+        ]
+        const probe = { action: cutAction, epoch: animator.cursor.epoch + 1, cycles: 0 }
+        const ok = !!bAt && !released && canCut(desired.cut.side, plant, bAt, shoe)
+          && !!planTouch(time, time, next, intent, ball, probe, set, animator.rateAt,
+            desired.after, desired.afterPhase, obstacles, desired.cut)
+        if (!ok) {
+          desired = {
+            state: 'Dribble', action: 'Dribble', phase: animator.cursor.cycles % 1,
+            after: 'Dribble', afterPhase: 0, committed: false,
+          }
         }
       }
-    }
-    transition = desired
-    const id = transition.action
-    if (animator.cursor.action !== id) {
-      let phase = id === 'SprintStart' || isCutAction(id)
-        || (id === 'SprintDribble' && animator.cursor.action === 'SprintStart')
-        || (id === 'Dribble' && (animator.cursor.action === 'SprintStart' || animator.cursor.action === 'SprintDribble' || isCutAction(animator.cursor.action)))
-        ? transition.phase
-        : animator.entryPhase(id)
-      // Turn over the inside support on launch. Keep the phase of a dribble still fading out.
-      const turn = facing.z * next.facing.x - facing.x * next.facing.z
-      if (id === 'Dribble' && phase === 0 && turn < -1e-6) {
-        phase = set.clips.Dribble.footLocks.find(lock => lock.foot === 'R')!.startPhase
+      transition = desired
+      const id = transition.action
+      if (animator.cursor.action !== id) {
+        let phase = id === 'SprintStart' || isCutAction(id)
+          || (id === 'SprintDribble' && animator.cursor.action === 'SprintStart')
+          || (id === 'Dribble' && (animator.cursor.action === 'SprintStart' || animator.cursor.action === 'SprintDribble' || isCutAction(animator.cursor.action)))
+          ? transition.phase
+          : animator.entryPhase(id)
+        // Turn over the inside support on launch. Keep the phase of a dribble still fading out.
+        const turn = facing.z * next.facing.x - facing.x * next.facing.z
+        if (id === 'Dribble' && phase === 0 && turn < -1e-6) {
+          phase = set.clips.Dribble.footLocks.find(lock => lock.foot === 'R')!.startPhase
+        }
+        animator.select(id, blendModeFor(id, intent.mode), phase, blendOverride)
+        launchEnd = set.clips[id].footLocks.find(l => l.startPhase <= phase && phase < l.endPhase)?.endPhase ?? 0
       }
-      animator.select(id, blendModeFor(id, intent.mode), phase)
-      launchEnd = set.clips[id].footLocks.find(l => l.startPhase <= phase && phase < l.endPhase)?.endPhase ?? 0
     }
     const from = animator.cursor
     // Require separation after losing a plan. The greatest measured straight
     // lead during a reception is 0.71 m, so a live roll cannot re-arm itself.
     if (distance(ball, runner) > .8) released = false
+    const rateFn = fixture
+      ? (action: ActionId, spd: number) => action === fixture.action
+        ? fixture.rate / ((set.clips[action].endFrame - set.clips[action].startFrame) / set.clips[action].sourceFps)
+        : animator.rateAt(action, spd)
+      : animator.rateAt
     const plan = !released && (intent.dir.x || intent.dir.z || isCutAction(from.action)) && from.action !== 'Idle'
-      ? planTouch(time, time, next, intent, ball, from, set, animator.rateAt,
+      ? planTouch(time, time, next, intent, ball, from, set, rateFn,
         transition.after, transition.afterPhase, obstacles, transition.cut)
       : null
     // At rest the shoe must travel from Idle to the ball before marker zero can fire.
-    const prepare = plan && from.cycles === 0 && animator.blending && !speed(runner) && !speed(ball) &&
+    const prepare = !fixture && plan && from.cycles === 0 && animator.blending && !speed(runner) && !speed(ball) &&
       intent.dir.x * facing.x + intent.dir.z * facing.z > .999
     const shoeFrom = plan?.due === time ? feet.read(plan.foot, plan.surface) : null
     feet.restore()
     if (!prepare) runner = freezeRunner(next)
     rig.position.set(runner.x, 0, runner.z)
     rig.rotation.y = Math.atan2(runner.facing.x, runner.facing.z)
-    const markers = animator.step(speed(runner))
+    const markers = animator.step(speed(runner), fixture?.rate)
     supportReachable = feet.solve(from)
     if (plan || owner !== 'Free' || released) {
       const projected = { ...ball }
@@ -214,7 +255,7 @@ export function createSimulation(rig: Object3D, clips: AnimationClip[], set: Mot
       stepBall(projected, obstacles)
       feet.swing(new Vector3(projected.x, BALL + (projected.y ?? 0), projected.z), plan?.foot, plan?.adjustment)
     }
-    let applied = false
+    let applied = false, impulses = 0, reason = ''
     for (const hit of markers) {
       const fraction = (hit.at - from.cycles) / (animator.cursor.cycles - from.cycles)
       const { foot, surface, shoe } = hit.touch
@@ -223,14 +264,28 @@ export function createSimulation(rig: Object3D, clips: AnimationClip[], set: Mot
       // The export records the destination clip pose at the marker, even on frame zero.
       const target = markerPose.localToWorld(new Vector3(...shoe))
       hits.push({ ...hit, fraction, actual, target })
-      if (shoeFrom) {
+      if (!plan) {
+        reason ||= 'no-plan'
+      } else if (plan.id <= consumed) {
+        reason ||= 'duplicate'
+      } else if (!supportReachable) {
+        reason ||= 'support-unreachable'
+      } else if (shoeFrom) {
         const result = resolveTouch(plan, {
           tick: time, epoch: from.epoch, hit, from: shoeFrom, to: feet.read(foot, surface),
           marker: { fraction, point: actual.toArray(), facing: runner.facing },
           reachable: supportReachable, blocked: false,
         }, ball, consumed)
         consumed = result.consumed
-        applied ||= result.applied
+        if (result.applied) {
+          applied = true
+          impulses++
+          reason = 'applied'
+        } else {
+          reason ||= 'miss'
+        }
+      } else {
+        reason ||= 'wrong-marker'
       }
     }
     if (applied && plan) {
@@ -242,7 +297,27 @@ export function createSimulation(rig: Object3D, clips: AnimationClip[], set: Mot
     const cancelled = from.action === 'Idle' && !speed(runner) && !speed(ball)
     if (!canReach && (owner !== 'Free' || plan) && !cancelled) released = true
     owner = possessionAfter(canReach, applied, owner)
+    const activeFoot = hits[0]?.touch.foot ?? plan?.foot
+    const activeSurface = hits[0]?.touch.surface ?? plan?.surface ?? 'inside'
+    const plantedFoot = feet.isPlanted('L') ? 'L' : feet.isPlanted('R') ? 'R' : undefined
+    const clipMeta = set.clips[animator.cursor.action]
+    const row: TraceRow = {
+      tick: time,
+      action: animator.cursor.action,
+      phase: clipMeta.loop ? animator.cursor.cycles % 1 : animator.cursor.cycles,
+      foot: activeFoot,
+      planId: plan?.id,
+      markers: markers.length,
+      impulses,
+      reason,
+      owner,
+      ball: [ball.x, BALL + (ball.y ?? 0), ball.z],
+      shoe: activeFoot ? feet.read(activeFoot, activeSurface) : undefined,
+      plant: plantedFoot ? feet.read(plantedFoot, 'sole') : undefined,
+      predicted: plan ? [plan.target.x, BALL, plan.target.z] : undefined,
+    }
     time++
+    return row
   }
 
   function render(alpha: number) {
@@ -265,6 +340,7 @@ export function createSimulation(rig: Object3D, clips: AnimationClip[], set: Mot
     rig.position.set(runner.x, 0, runner.z)
     rig.rotation.set(0, Math.atan2(runner.facing.x, runner.facing.z), 0)
     animator.reset()
+    if (fixture) animator.select(fixture.action, 'normal', 0, 0)
     supportReachable = feet.solve(animator.cursor)
     snapshot()
     render(0)

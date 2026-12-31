@@ -10,6 +10,7 @@ import { caption, normalizeKey, type Layout } from '../preferences.ts'
 import { readGameOptions, wasdSetting } from '../profile.ts'
 import { budget, pixelScales, renderQueue } from '../renderBudget.ts'
 import { celShade } from '../toon.ts'
+import { createTraceBuffer, drawDebug } from './debug.ts'
 import { clock60, createSimulation } from './simulation.ts'
 import './lab.css'
 
@@ -61,7 +62,9 @@ function controls(lab: HTMLElement, layout: Layout, reset: () => void, signal: A
     <span>${keys(directions)} Di chuyển</span>
     <span>${keys([layout.shield!])} Rê sát chân</span>
     <span>${keys([layout.fast!])} Tăng tốc</span>
-    <span>${keys([resetKey])} Đặt lại</span>`
+    <span>${keys([layout.feint!])} Gạt bóng</span>
+    <span>${keys([resetKey])} Đặt lại</span>
+    <span><kbd data-key="F3">F3</kbd> Chẩn đoán</span>`
   const labels = lab.querySelectorAll<HTMLElement>('kbd')
   const shifts = new Set<string>()
   const clear = () => {
@@ -125,7 +128,18 @@ export async function showDribbleLab(root: HTMLElement): Promise<() => void> {
           <strong class="lab-owner" role="status"></strong>
           <div class="lab-tip"></div>
         </div>
+        <div class="lab-debug-panel" hidden>
+          <small>Chẩn đoán (F3)</small>
+          <div class="lab-debug-controls">
+            <button type="button" id="lab-camera">Góc ngang</button>
+            <button type="button" id="lab-rate">1×</button>
+            <button type="button" id="lab-pause">Tạm dừng</button>
+            <button type="button" id="lab-step" disabled>+1 tick</button>
+          </div>
+          <div class="lab-trace"></div>
+        </div>
       </aside>
+      <canvas class="lab-debug" hidden aria-hidden="true"></canvas>
       <div class="lab-keys" hidden></div>
     </main>`
   const lab = root.querySelector<HTMLElement>('#lab')!
@@ -185,6 +199,43 @@ export async function showDribbleLab(root: HTMLElement): Promise<() => void> {
     resources.add(queue)
     resources.add(renderer)
     lab.prepend(renderer.domElement)
+    const overlay = lab.querySelector<HTMLCanvasElement>('canvas.lab-debug')!
+    const overlayCtx = overlay.getContext('2d')!
+    const debugPanel = lab.querySelector<HTMLElement>('.lab-debug-panel')!
+    const traceInfo = lab.querySelector<HTMLElement>('.lab-trace')!
+    const cameraButton = lab.querySelector<HTMLButtonElement>('#lab-camera')!
+    const rateButton = lab.querySelector<HTMLButtonElement>('#lab-rate')!
+    const pauseButton = lab.querySelector<HTMLButtonElement>('#lab-pause')!
+    const stepButton = lab.querySelector<HTMLButtonElement>('#lab-step')!
+    const trace = createTraceBuffer(600)
+    let debugOn = false, topView = false, viewRate = 1, paused = false
+    let totalMarkers = 0, totalImpulses = 0, totalMisses = 0
+    lab.dataset.debug = 'false'
+    lab.dataset.camera = 'side'
+    lab.dataset.rate = '1'
+    lab.dataset.paused = 'false'
+    function syncDebugUi() {
+      lab.dataset.debug = String(debugOn)
+      lab.dataset.camera = topView ? 'top' : 'side'
+      lab.dataset.rate = String(viewRate)
+      lab.dataset.paused = String(paused)
+      overlay.hidden = !debugOn
+      debugPanel.hidden = !debugOn
+      cameraButton.textContent = topView ? 'Từ trên' : 'Góc ngang'
+      rateButton.textContent = viewRate === 1 ? '1×' : '0,25×'
+      pauseButton.textContent = paused ? 'Tiếp tục' : 'Tạm dừng'
+      stepButton.disabled = !paused
+      if (!debugOn) overlayCtx.clearRect(0, 0, overlay.width, overlay.height)
+    }
+    cameraButton.onclick = () => { topView = !topView; syncDebugUi() }
+    rateButton.onclick = () => { viewRate = viewRate === 1 ? .25 : 1; syncDebugUi() }
+    pauseButton.onclick = () => { paused = !paused; last = undefined; syncDebugUi() }
+    window.addEventListener('keydown', event => {
+      if (event.code !== 'F3' || event.repeat || event.metaKey || event.ctrlKey || event.altKey) return
+      event.preventDefault()
+      debugOn = !debugOn
+      syncDebugUi()
+    }, { signal })
     function resize() {
       const w = lab.clientWidth, h = lab.clientHeight
       const scale = pixelScales(w, h, devicePixelRatio, false, settings.quality, budget[settings.quality].max)
@@ -192,6 +243,8 @@ export async function showDribbleLab(root: HTMLElement): Promise<() => void> {
       camera.updateProjectionMatrix()
       renderer.setPixelRatio(scale.scene)
       renderer.setSize(w, h, false)
+      overlay.width = Math.max(1, w)
+      overlay.height = Math.max(1, h)
     }
     resize()
     window.addEventListener('resize', resize, { signal })
@@ -217,10 +270,21 @@ export async function showDribbleLab(root: HTMLElement): Promise<() => void> {
       ball.quaternion.slerpQuaternions(previousRoll, roll, alpha)
       const { x, z } = sim.view.position
       field.position.set(x, 0, z)
-      camera.position.set(x, 3.05, z + 4.4)
-      camera.lookAt(x, .73, z)
+      if (topView) {
+        camera.position.set(x, 7.2, z + .01)
+        camera.lookAt(x, 0, z)
+      } else {
+        camera.position.set(x, 3.05, z + 4.4)
+        camera.lookAt(x, .73, z)
+      }
       renderer.render(scene, camera)
       queue.submitted()
+      const latest = trace.latest()
+      if (debugOn && latest) {
+        drawDebug(overlayCtx, camera, latest)
+        const summary = `Tick ${latest.tick} · Pha ${latest.phase.toFixed(2)}\nMốc ${totalMarkers} · Đẩy ${totalImpulses} · Hụt ${totalMisses}\n${latest.reason || '—'} · Bộ đệm ${trace.length}/600`
+        if (traceInfo.textContent !== summary) traceInfo.textContent = summary
+      }
       const mps = speed(sim.runner), { action } = sim.cursor
       if (lab.dataset.speed !== mps.toFixed(2)) {
         lab.dataset.speed = mps.toFixed(2)
@@ -243,23 +307,35 @@ export async function showDribbleLab(root: HTMLElement): Promise<() => void> {
     function step() {
       previous.copy(current)
       previousRoll.copy(roll)
-      sim.tick(input.sample(tick++, sim.runner.facing))
+      const row = sim.tick(input.sample(tick++, sim.runner.facing))
+      trace.push(row)
+      totalMarkers += row.markers
+      totalImpulses += row.impulses
+      if (row.markers > row.impulses) totalMisses += row.markers - row.impulses
       current.set(sim.ball.x, BALL + (sim.ball.y ?? 0), sim.ball.z)
       ball.quaternion.copy(roll)
       rotateBall(ball, sim.ball, DT)
       roll.copy(ball.quaternion)
     }
     let advance = clock60(step)
+    stepButton.onclick = () => {
+      if (!paused) return
+      step()
+      draw(1)
+    }
     const input = controls(lab, layout, () => {
       last = undefined
       tick = 0
+      totalMarkers = totalImpulses = totalMisses = 0
+      trace.clear()
       advance = clock60(step)
       sim.reset()
       resetBallView()
     }, signal)
     function frame(now: number) {
       if (document.hidden) return
-      const alpha = advance(last === undefined ? 0 : (now - last) / 1000)
+      const dt = last === undefined || paused ? 0 : (now - last) / 1000 * viewRate
+      const alpha = paused ? 1 : advance(dt)
       last = now
       if (queue.ready(now)) draw(alpha)
       raf = requestAnimationFrame(frame)

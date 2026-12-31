@@ -43,7 +43,7 @@ export function makeAnimator(rig: Object3D, clips: AnimationClip[], set: MotionS
   }
   reset()
 
-  function select(id: ActionId, mode: Mode, phase: number) {
+  function select(id: ActionId, mode: Mode, phase: number, blendOverride?: number) {
     if (cursor.action === id) return
     cursor = Object.freeze(selectCursor(cursor, id, phase))
     // Reversing a fade must start from the actual mix, including a partially visible target.
@@ -51,7 +51,7 @@ export function makeAnimator(rig: Object3D, clips: AnimationClip[], set: MotionS
     const { action, clip } = byName[id]
     action.reset().play()
     action.time = phase * clip.duration
-    duration = blendSeconds[mode]
+    duration = blendOverride ?? blendSeconds[mode]
     elapsed = 0
   }
 
@@ -60,11 +60,11 @@ export function makeAnimator(rig: Object3D, clips: AnimationClip[], set: MotionS
     return (meta.loop && id !== 'Idle' ? speed / meta.referenceSpeedMps : 1) / clip.duration
   }
 
-  function step(speed: number) {
+  function step(speed: number, fixedRate?: number) {
     elapsed += DT
     const progress = elapsed >= duration - 1e-9 ? 1 : elapsed / duration
     for (const { id, action, clip, from } of layers) {
-      rates[id] = rateAt(id, speed)
+      rates[id] = fixedRate !== undefined && id === cursor.action ? fixedRate / clip.duration : rateAt(id, speed)
       if (!action.isScheduled()) continue
       action.setEffectiveTimeScale(rates[id] * clip.duration)
       const weight = from * (1 - progress) + (cursor.action === id ? progress : 0)
