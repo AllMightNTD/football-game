@@ -1,4 +1,4 @@
-import { Quaternion, Vector3, type AnimationClip, type Object3D } from 'three'
+import { Object3D, Quaternion, Vector3, type AnimationClip } from 'three'
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { HZ, origin, speed } from '../../../shared/physics.ts'
 import { moveRunner, type Runner } from '../../../shared/dribble/movement.ts'
@@ -6,6 +6,7 @@ import type { Hit } from '../../../shared/dribble/events.ts'
 import type { Intent } from '../../../shared/dribble/intent.ts'
 import type { MotionSet } from '../../../shared/dribble/motion.ts'
 import { makeAnimator } from './animation.ts'
+import { makeFeet } from './feet.ts'
 
 /** Same tick boundary as fixedClock, plus the fractional tick used for rendering. */
 export function clock60(tick: () => void) {
@@ -43,14 +44,23 @@ function freezeRunner(runner: Runner): RunnerState {
 const start = () => freezeRunner({ ...origin(), facing: { x: 0, z: 1 } })
 
 export function createSimulation(rig: Object3D, clips: AnimationClip[], set: MotionSet) {
+  const feet = makeFeet(rig, set)
   const animator = makeAnimator(rig, clips, set)
+  feet.solve(animator.cursor)
   const view = clone(rig)
   const nodes: Object3D[] = []
   view.traverse(node => nodes.push(node))
   // The simulation rig holds the end pose. Keep direct references before celShade merges meshes.
-  const previous = new Map<Object3D, Pose>()
-  rig.traverse(node => previous.set(node, pose()))
-  const pairs = Array.from(previous, ([node, before], i) => ({ node, before, draw: nodes[i]! }))
+  // Markers need a writable interpolated pose, without another mixer, mesh or skeleton.
+  const copies = new Map<Object3D, Object3D>()
+  rig.traverse(node => {
+    const copy = new Object3D()
+    copy.name = node.name
+    if (node !== rig) copies.get(node.parent!)!.add(copy)
+    copies.set(node, copy)
+  })
+  const markerPose = copies.get(rig)!
+  const pairs = Array.from(copies, ([node, copy], i) => ({ node, copy, before: pose(), draw: nodes[i]! }))
   function snapshot() {
     for (const { node, before } of pairs) {
       before.position.copy(node.position)
@@ -60,39 +70,37 @@ export function createSimulation(rig: Object3D, clips: AnimationClip[], set: Mot
   }
   snapshot()
 
-  // Evaluate just the chain above the contact, without changing either rig or advancing time.
-  const local = pose()
-  function toWorld(point: Vector3, node: Object3D | null, fraction: number) {
-    while (node) {
-      interpolate(local, previous.get(node)!, node, fraction)
-      point.multiply(local.scale).applyQuaternion(local.quaternion).add(local.position)
-      if (node === rig) break
-      node = node.parent
-    }
-    return point
-  }
-
   let runner = start()
   const hits: Sample[] = []
   function tick(intent: Intent) {
     snapshot()
+    feet.restore()
     hits.length = 0
+    const facing = runner.facing
     runner = freezeRunner(moveRunner(runner, intent))
     rig.position.set(runner.x, 0, runner.z)
     rig.rotation.y = Math.atan2(runner.facing.x, runner.facing.z)
     const mps = speed(runner)
     const id = mps < .15 ? 'Idle' : 'Dribble'
-    if (animator.cursor.action !== id) animator.select(id, intent.mode, animator.entryPhase(id))
-    const from = animator.cursor.cycles
+    if (animator.cursor.action !== id) {
+      let phase = animator.entryPhase(id)
+      // Turn over the inside support on launch. Keep the phase of a dribble still fading out.
+      const turn = facing.z * runner.facing.x - facing.x * runner.facing.z
+      if (id === 'Dribble' && phase === 0 && turn < -1e-6) {
+        phase = set.clips.Dribble.footLocks.find(lock => lock.foot === 'R')!.startPhase
+      }
+      animator.select(id, intent.mode, phase)
+    }
+    const from = animator.cursor
     const markers = animator.step(mps)
-    rig.updateMatrixWorld(true)
+    feet.solve(from)
     for (const hit of markers) {
-      const fraction = (hit.at - from) / (animator.cursor.cycles - from)
+      const fraction = (hit.at - from.cycles) / (animator.cursor.cycles - from.cycles)
       const { foot, surface, shoe } = hit.touch
-      const bone = rig.getObjectByName('Foot' + foot)!
-      const actual = toWorld(new Vector3(...set.offsets[foot][surface]), bone, fraction)
+      for (const { node, before, copy } of pairs) interpolate(copy, before, node, fraction)
+      const actual = feet.sample(markerPose, foot, surface)
       // The export records the destination clip pose at the marker, even on frame zero.
-      const target = toWorld(new Vector3(...shoe), rig, fraction)
+      const target = markerPose.localToWorld(new Vector3(...shoe))
       hits.push({ ...hit, fraction, actual, target })
     }
   }
@@ -102,11 +110,13 @@ export function createSimulation(rig: Object3D, clips: AnimationClip[], set: Mot
   }
 
   function reset() {
+    feet.reset()
     runner = start()
     hits.length = 0
     rig.position.setScalar(0)
     rig.quaternion.identity()
     animator.reset()
+    feet.solve(animator.cursor)
     snapshot()
     render(0)
   }
