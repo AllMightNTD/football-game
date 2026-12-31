@@ -107,6 +107,7 @@ describe('training simulation', () => {
   })
   it('dribbles and passes to a teammate, and cannot shoot remotely', () => {
     const s = practice('defender')
+    s.kickoffLocked = false; s.kickoffTakerId = -1
     for (let i=0; i<26; i++) stepPractice(s,{ ...neutral(),x:1 })
     expect(s.ball.x).toBeGreaterThan(1)
     stepPractice(s,{ ...neutral(),pass:true })

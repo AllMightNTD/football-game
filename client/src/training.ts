@@ -5,7 +5,8 @@ import { openLibrary } from './library.ts'
 import { meter } from './meter.ts'
 import { keyEditor,type Quality } from './preferences.ts'
 import { options, skillHud } from './skillHud.ts'
-import { enableEffects } from './hud.ts'
+import { barSweetSound, barTickSound, enableEffects } from './hud.ts'
+import { cancelPowerBar } from '../../shared/shots.ts'
 import { skills, type Skill } from '../../shared/skills.ts'
 import { calls } from '../../shared/futsal.ts'
 import { HZ, fixedClock } from '../../shared/physics.ts'
@@ -13,7 +14,7 @@ import { teamNames, SLOT_ORDER, type RoomState } from '../../shared/protocol.ts'
 import { inReach, practice, restart, stepPractice } from '../../shared/training.ts'
 import { icon } from './icons.ts'
 import { pitchView } from './pitch.ts'
-import { POWER, fieldName, type Difficulty } from '../../shared/tuning.ts'
+import { POWER, POWER_BAR, fieldName, type Difficulty } from '../../shared/tuning.ts'
 import { keyboard } from './controls.ts'
 import { periods, timeText } from './periods.ts'
 import { practiceSkill, readGameOptions, saveGameOptions, readProfile, wasdSetting } from './profile.ts'
@@ -54,7 +55,7 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
         <div class="match-bottom">
           <div id="active-player"><b></b><span></span></div>
           <div class="bindings"></div>
-          <button id="bots" aria-pressed="false">Đấu với máy</button>
+          <button id="bots">Đấu với máy</button>
           <button id="reset-ball" aria-label="Đặt lại bóng" title="Đặt lại bóng (B)">${icon('retry')}</button>
           ${lan ? '<div id="net-count"></div>' : ''}
         </div>
@@ -80,6 +81,7 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
         <div class="settings"><label for="special-choice">Kỹ năng</label><select id="special-choice">${options}</select></div>
         </div>
         <div class="perf-choice"><small id="special-hint"></small>
+          <label><input type="checkbox" id="power-bar-toggle"> Thanh lực FC Online</label>
           <label><input type="checkbox" id="show-performance"> Hiệu năng · F3</label></div>
         <small id="storage-alert" hidden>Trình duyệt chặn lưu. Thiết lập chỉ có hiệu lực trong lần chơi này.</small>
         <small class="camera-tip">Cuộn chuột để chỉnh khoảng cách. Dùng nút kính lúp để xem toàn sân.</small>
@@ -90,7 +92,7 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
           <button id="resume" class="primary">${icon('play')} Tiếp tục</button></div>
         <button id="end-match" class="text-button" hidden>Đưa cả phòng về sảnh chờ</button>` : `
         <p>Đội đỏ tấn công sang phải. Di chuyển để rê bóng. Giữ nút sút để tăng lực rồi thả để sút theo hướng nhìn.</p>
-        <p>Đấu với máy giữ cố định cầu thủ của bạn. Tập tự do cho phép đổi người. Bấm <b id="reset-label">B</b> để đặt lại bóng hoặc <b id="juggle-label">L</b> để tập volley trong Tập tự do.</p>
+        <p>Tắt “Đấu với máy” để tập tự do và đổi người. Bấm <b id="reset-label">B</b> để đặt lại bóng hoặc <b id="juggle-label">L</b> để tập volley trong Tập tự do.</p>
         <div class="practice-saves">
           <button id="save-practice">${icon('save')} Lưu replay</button>
           <button id="practice-history">${icon('history')} Lịch sử</button>
@@ -115,7 +117,8 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
   const leave = () => lan?.send({type:'leave'})
   try {
     const [profile,settings]=await Promise.all([readProfile(),readGameOptions()])
-    const state = lan?.state ?? practice(profile.role)
+    POWER_BAR.enabled = settings.powerBar
+    const state = lan?.state ?? practice(profile.role,true)
     if (!lan) state.seed=Math.floor(Math.random()*0x7fffffff)
     const picker=get<HTMLSelectElement>('#special-choice')
     const loadout=lan ? lan.room.players.find(p=>p.slot===lan.slot)?.skill??'speedBurst' : await practiceSkill()
@@ -192,6 +195,14 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
       void saveOptions()
     }
     const showStats=get<HTMLInputElement>('#show-performance')
+    const powerBarToggle=get<HTMLInputElement>('#power-bar-toggle')
+    powerBarToggle.checked=settings.powerBar
+    powerBarToggle.onchange=()=>{
+      settings.powerBar=powerBarToggle.checked
+      POWER_BAR.enabled=settings.powerBar
+      cancelPowerBar(state.players[state.selected]!,false)
+      void saveOptions()
+    }
     const stats=meter(root,lan)
     const panel=get('#performance')
     showStats.checked=settings.stats
@@ -255,9 +266,11 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
     function clearInput() {
       controls.clear()
       state.charge = 0
+      cancelPowerBar(state.players[state.selected]!, false)
       releaseStick()
       for (const b of root.querySelectorAll('.held')) b.classList.remove('held')
     }
+    let lastBarTick = 0, lastSweetPlayed = -1
     const abilities=skillHud(root,state,profile.audio)
     const skill=get('#skills'), skillName=get('#skills strong'), powerStatus=get('#skills span'), bar=get('#skills i')
     const call=get('#call'), foulCount=get('#match-line b')
@@ -272,7 +285,6 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
         get('#active-player span').textContent=name
         if (!lan) {
           get('#match-line span').textContent=name
-          get('#match-line span:last-child').textContent=state.bots ? 'Máy' : 'Tập tự do'
         }
         current.classList.toggle('away',state.selected > 2)
         lastSelected = state.selected
@@ -298,7 +310,8 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
       const fixed=play && ['penalty','ten'].includes(play.kind)
       const notice=play ? calls[play.kind]+' · '+(play.team?'Xanh':'Đỏ')+
         (play.taker===state.selected ? ' · Bạn đá · '+(fixed ? controls.label('shoot') : controls.label('pass')+' / '+controls.label('shoot')) : ' · '+taker)+
-        ' · '+Math.max(0,Math.ceil((play.kind==='penalty'?10:4)-play.time/HZ))+' s' : holder ? 'Thủ môn '+(holder.team?'Xanh':'Đỏ')+' giữ bóng · '+Math.ceil(4-holder.keeper!.timer/HZ)+' s' : ''
+        ' · '+Math.max(0,Math.ceil((play.kind==='penalty'?10:4)-play.time/HZ))+' s' : holder ? 'Thủ môn '+(holder.team?'Xanh':'Đỏ')+' giữ bóng · '+Math.ceil(4-holder.keeper!.timer/HZ)+' s' :
+        state.kickoffLocked ? 'Giao bóng · '+(state.kickoffTeam?'Xanh':'Đỏ')+(state.kickoffTakerId===state.selected ? ' · Chuyền ('+controls.label('pass')+') hoặc Sút ('+controls.label('shoot')+')' : '') : ''
       if (call.textContent!==notice) {call.textContent=notice;call.hidden=!notice}
       current.classList.toggle('ready',available && !state.setPiece)
       if (near !== attacking) {
@@ -308,6 +321,23 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
       if (current.dataset.motion !== p.animation) current.dataset.motion = p.animation
       const style=p.swing?.kind??''
       if (current.dataset.shot!==style) current.dataset.shot=style
+      if (current.dataset.barState!==p.barState) current.dataset.barState=p.barState
+      const bz=p.barZone??''
+      if (current.dataset.barZone!==bz) current.dataset.barZone=bz
+      if (POWER_BAR.enabled) {
+        if (p.barState==='charging' && p.charge>=POWER_BAR.tapSeconds) {
+          const now=performance.now()
+          if (profile.audio && now-lastBarTick>=110) {
+            lastBarTick=now
+            barTickSound(p.barValue, p.barZone==='sweet')
+          }
+        }
+        if (p.barState==='released' && p.barZone==='sweet' && p.barFeedback>=24 && lastSweetPlayed!==state.ticks) {
+          lastSweetPlayed=state.ticks
+          if (profile.audio) barSweetSound()
+          if (typeof navigator!=='undefined' && typeof navigator.vibrate==='function') navigator.vibrate(25)
+        }
+      }
       if (!lan) {
         const time = timeText(Math.floor(state.ticks / HZ))
         if (timer.textContent !== time) timer.textContent = time
@@ -449,14 +479,23 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
       zoom.title = close ? 'Thu xa' : 'Phóng gần'
       zoom.setAttribute('aria-label', zoom.title)
     }
-    if (!lan) bots.onclick = () => {
-      state.bots = !state.bots
-      bots.setAttribute('aria-pressed',String(state.bots))
-      get('#switch').hidden=state.bots
-      hints()
-      reset()
+    if (!lan) {
+      // Changing mode can keep the same selected player. Refresh the mode HUD separately.
+      function showMode() {
+        bots.setAttribute('aria-pressed',String(state.bots))
+        bots.title=state.bots?'Chuyển sang tập tự do':'Bật hai đồng đội máy và ba đối thủ máy'
+        get('#match-line span:last-child').textContent=state.bots?'Đấu với máy':'Tập tự do'
+        get('#switch').hidden=state.bots
+      }
+      showMode()
+      bots.onclick=()=>{
+        state.bots=!state.bots
+        showMode()
+        reset()
+        hints()
+      }
+      get('#reset-ball').onclick=reset
     }
-    if (!lan) get('#reset-ball').onclick = reset
     function down(code: string) {
       if (dialog.open || (lan && !lan.running)) return
       // Free practice can restart even during the two-second goal celebration.

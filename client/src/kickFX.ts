@@ -1,4 +1,5 @@
 import { BALL, HZ, clamp, speed } from '../../shared/physics.ts'
+import { POWER_BAR } from '../../shared/tuning.ts'
 import type { Practice } from '../../shared/training.ts'
 
 type Screen = { x:number; y:number }
@@ -54,12 +55,14 @@ export function kickFX(ctx: CanvasRenderingContext2D) {
     ctx.restore()
   }
   function charge(s: Practice, project: Project, scale: number) {
-    if (!s.charge || s.pause) return
-    const p = s.players[s.selected]!, v = s.charge/1.3
+    const p = s.players[s.selected]!
+    if (s.pause || !s.charge || (POWER_BAR.enabled && (p.barState!=='charging' || p.charge<POWER_BAR.tapSeconds))) return
+    const v = POWER_BAR.enabled ? p.barValue : s.charge/1.3
     const at = project(p.x,0,p.z)
     const target = project(p.x+p.facing.x,.02,p.z+p.facing.z)
     const a = Math.atan2(target.y-at.y,target.x-at.x)
-    const radius = scale*.63, color = p.windup ? '#ed80ff' : v > .87 ? '#ff6c23' : '#ffda23'
+    const radius = scale*.63
+    const color = p.windup ? '#ed80ff' : POWER_BAR.enabled ? (p.barZone==='sweet' ? '#fff066' : p.barZone==='high' ? '#ff473a' : '#f08030') : v > .87 ? '#ff6c23' : '#ffda23'
     ctx.save()
     ctx.translate(at.x,at.y)
     ctx.scale(1,.56)

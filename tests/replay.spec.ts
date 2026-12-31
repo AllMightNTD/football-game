@@ -3,6 +3,8 @@ import { test, expect,type Page } from '@playwright/test'
 async function savePractice(page:Page) {
   await page.goto('/training')
   await expect(page.locator('#game')).toBeVisible({timeout:30000})
+  // This drill needs an uncontested ball while waiting for the clock.
+  await page.locator('#bots').click()
   await page.keyboard.down('ArrowRight')
   await expect(page.locator('.scoreboard time')).not.toHaveText('00:00',{timeout:12000})
   await page.keyboard.up('ArrowRight')

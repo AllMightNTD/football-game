@@ -172,7 +172,7 @@ Trước khi cập nhật bộ mẫu, Node đọc trực tiếp các khóa nhị
 
 ## Bước 6 · Sân tập trên trình duyệt
 
-Chọn **Sân tập 3v3** từ sảnh hoặc trang Đội hình. Bạn điều khiển cầu thủ có vòng vàng của đội đỏ và tấn công sang phải. Lúc mới vào, năm cầu thủ sân còn lại đứng yên, hai thủ môn vẫn phản ứng để bạn tập sút và chuyền. Bật **Đấu với máy** để AI điều khiển hai đồng đội và ba đối thủ khi bạn bắt đầu chơi. Bạn giữ nguyên một cầu thủ. Góc máy mặc định bám cầu thủ, mở rộng khi tăng tốc và bám bóng khi bạn sút xa. Cuộn chuột để đổi khoảng cách hoặc nhấn kính lúp để xem toàn sân. Bản đồ nhỏ đánh dấu cầu thủ bạn điều khiển bằng chấm vàng.
+Chọn **Sân tập 3v3** từ sảnh hoặc trang Đội hình. Bạn điều khiển cầu thủ có vòng vàng của đội đỏ và tấn công sang phải. Sân tập mặc định bật **Đấu với máy**. Hai đồng đội và ba đối thủ máy chạy ngay khi vào sân, sau khi đặt lại bóng và sau bàn thắng. Bạn điều khiển một cầu thủ. Tắt **Đấu với máy** để tập tự do, đổi người hoặc tập volley. Góc máy mặc định bám cầu thủ, mở rộng khi tăng tốc và bám bóng khi bạn sút xa. Cuộn chuột để đổi khoảng cách hoặc nhấn kính lúp để xem toàn sân. Bản đồ nhỏ đánh dấu cầu thủ bạn điều khiển bằng chấm vàng.
 
 ![Giao diện máy tính](./assets/previews/san-tap-pc.png)
 

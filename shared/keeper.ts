@@ -1,11 +1,12 @@
 import { blockedBy } from './shots.ts'
 import { END, HZ, MOUTH, clamp, distance, speed, type Point, type Team } from './physics.ts'
-import { draw, KEEPER } from './tuning.ts'
+import { draw, KEEPER, POWER_BAR, type PowerZone } from './tuning.ts'
 import type { Practice, Player } from './training.ts'
 
 export interface Keeper {
   mode: 'idle'|'track'|'ready'|'dive'|'collect'|'hold'|'recover'
   readTick?:number
+  shotZone?:PowerZone
   reaction:number
   timer:number
   offset:number
@@ -25,6 +26,7 @@ export function hold(s:Practice, team:Team) {
   p.vx=p.vz=0
   p.animation='idle'
   if (s.restricted!==6+team) s.restricted=-1
+  if (!s.kickoffLocked) s.kickoffTakerId=-1
   s.heldBy=s.lastTouch=6+team
   s.dribbler=-1
   for (const actor of s.players) if (actor.skill==='dribbleMagnet') actor.active=0
@@ -46,6 +48,7 @@ export function updateKeeper(s:Practice,p:Player) {
   const eta=toward>1 ? (p.x-b.x)/b.vx : Infinity
   if (s.release && s.release.tick!==k.readTick && s.players[s.release.slot]!.team!==p.team) {
     k.readTick=s.release.tick
+    k.shotZone=s.release.zone
     k.reaction=0
   }
   const danger=eta>=0 && eta<1.45 && toward>6
@@ -103,12 +106,14 @@ export function saveAttempt(s:Practice) {
   const gap=Math.abs(b.z-p.z)
   if (gap>spread || (!diving && (b.y??0)>1.54)) return false
   const late=v>12 && k.reaction<cfg.delay*HZ
-  const chance=clamp(cfg.save + (17-v)*.012 - .17*(gap/spread)**2 - (late ? .2 : 0),.12,.99)
+  const sweetPenalty=POWER_BAR.enabled && k.shotZone==='sweet' ? POWER_BAR.sweetSpotKeeperPenalty[s.difficulty] : 0
+  const chance=clamp(cfg.save + (17-v)*.012 - .17*(gap/spread)**2 - (late ? .2 : 0) - sweetPenalty,.12,.99)
   k.mode='recover'; k.timer=diving?31:18
+  k.shotZone=undefined
   if (v>6 && draw(s)>chance) { p.animation='hit'; return false }
   blockedBy(s,index)
   const backpass=s.players[s.lastTouch]?.team===p.team
-  if (!backpass && (v<=6 || draw(s)<cfg.catch-(v-15)*.015-(diving ? .13 : 0))) {
+  if (!backpass && (v<=6 || draw(s)<cfg.catch-(v-15)*.015-(diving ? .13 : 0)-(sweetPenalty ? .12 : 0))) {
     hold(s,p.team)
     return true
   }

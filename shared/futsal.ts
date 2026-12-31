@@ -1,4 +1,6 @@
 import { BALL, END, HZ, MOUTH, SIDE, clamp, distance, origin, type Point, type Team } from './physics.ts'
+import { POWER_BAR } from './tuning.ts'
+import { cancelPowerBar, zoneFor } from './shots.ts'
 import { hold, inArea, ownEnd } from './keeper.ts'
 import type { Controls, Practice } from './training.ts'
 
@@ -16,6 +18,7 @@ export const other = (team:Team):Team=>team===1?0:1
 export function touch(s:Practice,index:number) {
   s.lastTouch=index
   if (s.restricted!==index) s.restricted=-1
+  if (!s.kickoffLocked && s.kickoffTakerId>=0 && index!==s.kickoffTakerId) s.kickoffTakerId=-1
 }
 
 export function award(s:Practice, kind:SetPiece['kind'], team:Team, point:Point) {
@@ -31,12 +34,15 @@ export function award(s:Practice, kind:SetPiece['kind'], team:Team, point:Point)
   }
   s.ball={...origin(),x,z}
   s.heldBy=s.dribbler=s.restricted=-1
+  s.kickoffLocked=false
+  s.kickoffTakerId=-1
   s.loose=0
   s.effect=undefined
   const candidates=[team*3,team*3+1,team*3+2]
   const taker=candidates.sort((a,b)=>distance(s.players[a]!,s.ball)-distance(s.players[b]!,s.ball))[0]!
   s.setPiece={team,kind,taker,x,z,time:0}
   for (const [i,p] of s.players.entries()) {
+    cancelPowerBar(p,false)
     p.swing=undefined
     p.active=p.charge=p.burst=p.windup=p.recovery=p.vx=p.vz=0
     p.animation='idle'
@@ -112,7 +118,21 @@ export function restartCommand(s:Practice,cmd:Controls|undefined,auto:boolean):C
     const d=Math.hypot(x,z)
     p.facing={x:x/d,z:z/d}
   }
-  if (cmd?.charging && kind!=='kickIn') p.charge=Math.min(1.3,p.charge+1/HZ)
+  if (cmd?.charging && kind!=='kickIn') {
+    if (POWER_BAR.enabled) {
+      const profile=POWER_BAR.profiles.instep
+      p.barState='charging'
+      p.barKind='instep'
+      p.charge=Math.min(POWER_BAR.maxWindupHoldSeconds,p.charge+1/HZ)
+      p.barValue=clamp(p.charge/profile.fillSeconds,0,1)
+      p.barZone=zoneFor('instep',p.barValue)
+    } else {
+      p.charge=Math.min(1.3,p.charge+1/HZ)
+      p.barValue=clamp(p.charge/1.3,0,1)
+    }
+  } else if (!cmd?.charging && !cmd?.shoot) {
+    cancelPowerBar(p,false)
+  }
   if (kind==='penalty' && play.time>=10*HZ) auto=true
   if (auto && play.time>=40) return {x:0,z:0,charging:false,shoot:shot,pass:!shot,sprint:false,change:false}
   if (cmd && (cmd.shoot || (!shot && cmd.pass))) return cmd

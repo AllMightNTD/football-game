@@ -40,6 +40,7 @@ it('accelerates for exactly 120 ticks, then decelerates and rejects early reacti
 
 it('holds the ball through a direction change for 90 ticks then releases it',()=>{
   const s=practice('striker'),p=s.players[2]!
+  s.kickoffLocked=false; s.kickoffTakerId=-1
   p.skill='dribbleMagnet'
   stepPractice(s,use)
   for(let i=1;i<90;i++) {

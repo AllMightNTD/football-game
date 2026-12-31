@@ -54,3 +54,26 @@ export function skillSound(name:'power'|'speedBurst'|'dribbleMagnet'|'diveTackle
   sweep.connect(volume).connect(context.destination)
   sweep.start(at);sweep.stop(at+time)
 }
+
+export function barTickSound(g:number,sweet:boolean) {
+  if (!context || context.state!=='running') return
+  const at=context.currentTime, osc=context.createOscillator(), gain=context.createGain()
+  osc.type=sweet?'triangle':'sine'
+  osc.frequency.setValueAtTime(sweet ? 880 : 380+g*320, at)
+  gain.gain.setValueAtTime(sweet ? .05 : .025, at)
+  gain.gain.exponentialRampToValueAtTime(.0001, at+.04)
+  osc.connect(gain).connect(context.destination)
+  osc.start(at); osc.stop(at+.045)
+}
+
+export function barSweetSound() {
+  if (!context || context.state!=='running') return
+  const at=context.currentTime, osc=context.createOscillator(), gain=context.createGain()
+  osc.type='triangle'
+  osc.frequency.setValueAtTime(740, at)
+  osc.frequency.exponentialRampToValueAtTime(1180, at+.09)
+  gain.gain.setValueAtTime(.085, at)
+  gain.gain.exponentialRampToValueAtTime(.0001, at+.14)
+  osc.connect(gain).connect(context.destination)
+  osc.start(at); osc.stop(at+.15)
+}

@@ -48,6 +48,7 @@ describe('street football techniques', () => {
   it('keeps possession across a cut and a full reversal and enforces recovery', () => {
     for (const [x,z] of [[-1,0],[0,1],[0,-1]] as const) {
       const s = practice('striker')
+      s.kickoffLocked = false; s.kickoffTakerId = -1
       const p = s.players[2]!
       for (let i=0;i<22;i++) stepPractice(s,{...neutral(),x,z,action:i%10===0?'feint':undefined})
       expect(p.cooldown).toBe(10)
@@ -57,6 +58,7 @@ describe('street football techniques', () => {
   })
   it('keeps a closer touch while holding C and tackles only within reach', () => {
     const s = practice('striker')
+    s.kickoffLocked = false; s.kickoffTakerId = -1
     const p = s.players[2]!
     for (let i=0;i<22;i++) stepPractice(s,{...neutral(),shield:true,x:1})
     expect(speed(p)).toBeCloseTo(2.8)
@@ -78,6 +80,7 @@ describe('street football techniques', () => {
     for (let i=0;i<50;i++) stepPractice(s,neutral())
     expect(s.ball.vz).toBeGreaterThan(0)
     const lob = practice('striker')
+    lob.kickoffLocked = false; lob.kickoffTakerId = -1
     lob.players[2]!.charge = 1.3
     Object.assign(lob.players[4]!,{x:11,z:0})
     stepPractice(lob,{...neutral(),shoot:true,action:'chip'})

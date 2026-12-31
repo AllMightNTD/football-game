@@ -61,6 +61,7 @@ describe('LAN performance',()=>{
 
   it('does not turn a held shot into a tap when input packets arrive together',()=>{
     const {match,send}=live()
+    match.state.kickoffLocked=false; match.state.kickoffTakerId=-1
     for(let i=1;i<=10;i++) send(i,{dx:0,charging:true})
     send(11,{dx:0,shoot:true})
     for(let i=0;i<11;i++) match.step()

@@ -9,10 +9,43 @@ import { BALL, END, HZ, SIDE, origin, speed } from '../shared/physics.ts'
 import { playerName } from '../shared/protocol.ts'
 import { matchClock,stepMatch } from '../shared/rules.ts'
 import { neutral,practice,restart,stepPractice,stepSquads } from '../shared/training.ts'
-import { POWER } from '../shared/tuning.ts'
+import { KICKOFF, POWER } from '../shared/tuning.ts'
 
 const idle=neutral()
 describe('PC and squads',()=>{
+  it('starts all five practice bots without input at kickoff, after B and after a goal',()=>{
+    const s=practice('striker',true)
+    function checkKickoff() {
+      const before=s.ticks
+      for (let n=0;n<15;n++) stepPractice(s,idle)
+      expect(s.ticks).toBe(before+15)
+      expect(s.selected).toBe(2)
+      for (const i of [0,1,3,4,5]) {
+        const p=s.players[i]!
+        expect(Math.hypot(p.x-p.home.x,p.z-p.home.z)).toBeGreaterThan(.1)
+      }
+      expect(speed(s.players[2]!)).toBe(0)
+    }
+    checkKickoff()
+    restart(s)
+    checkKickoff()
+    s.score=[1,0]
+    s.pause=1
+    stepPractice(s,idle)
+    checkKickoff()
+    expect(s.score).toEqual([1,0])
+    // Opponents stay outside the centre circle while kickoff is locked.
+    for (let i=0;i<2*HZ;i++) stepPractice(s,idle)
+    expect(s.kickoffLocked).toBe(true)
+    expect(s.ball).toEqual(origin())
+    for (const i of [3,4,5]) expect(Math.hypot(s.players[i]!.x,s.players[i]!.z)).toBeGreaterThanOrEqual(KICKOFF.circleRadius)
+    s.bots=false
+    restart(s)
+    const stopped=s.ticks
+    for (let n=0;n<HZ;n++) stepPractice(s,idle)
+    expect(s.ticks).toBe(stopped)
+    expect(s.players.slice(0,6).every(p=>speed(p)===0)).toBe(true)
+  })
   it('keeps the same runner with two AI partners, three opponents and two dedicated keepers',()=>{
     const s=practice('striker',true)
     stepPractice(s,{...idle,change:true,pass:true})
@@ -22,7 +55,9 @@ describe('PC and squads',()=>{
     expect(s.players.slice(0,6).filter(p=>speed(p)>0)).toHaveLength(5)
   })
   it.each([['KeyD','KeyF'],['KeyF','KeyD'],['Space','KeyP']])('consumes %s + %s exactly once',(a,b)=>{
-    const pad=keyboard(practice('striker'),false,()=>{},a==='Space')
+    const live=practice('striker')
+    live.kickoffLocked=false; live.kickoffTakerId=-1
+    const pad=keyboard(live,false,()=>{},a==='Space')
     pad.down(a);pad.down(b);pad.up(a);pad.up(b)
     expect(pad.sample(0,0)).toMatchObject({action:'power',shoot:false,charging:false})
     expect(pad.sample(0,0).action).toBeUndefined()
@@ -39,6 +74,7 @@ describe('PC and squads',()=>{
     stepPractice(s,input)
     expect(s.players[2]!.windup).toBe(0)
     s.ball=origin()
+    s.kickoffLocked=false; s.kickoffTakerId=-1
     stepPractice(s,input)
     for (let i=1;i<26;i++) stepPractice(s,{...idle,z:1})
     expect(s.effect).toBeUndefined()
@@ -48,6 +84,7 @@ describe('PC and squads',()=>{
     expect(speed(s.ball)).toBeGreaterThan(40)
     expect(Math.abs(Math.atan2(s.ball.vz,s.ball.vx))).toBeLessThanOrEqual(POWER.degrees*Math.PI/180)
     restart(s)
+    s.kickoffLocked=false; s.kickoffTakerId=-1
     expect(s.players[2]!.reload).toBe(HZ*POWER.cooldown)
     stepPractice(s,input)
     expect(s.players[2]!.windup).toBe(0)
@@ -57,6 +94,7 @@ describe('PC and squads',()=>{
   })
   it('can interrupt a windup by winning possession',()=>{
     const s=practice('striker')
+    s.kickoffLocked=false; s.kickoffTakerId=-1
     stepPractice(s,{...idle,action:'power'})
     Object.assign(s.players[5]!,{x:1,z:0})
     stepSquads(s,[idle,idle,idle,idle,idle,{...idle,action:'tackle',x:-1}])

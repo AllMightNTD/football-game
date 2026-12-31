@@ -4,17 +4,19 @@ import { poseLayer } from '../client/src/poseLayer.ts'
 import { describe,expect,it } from 'vitest'
 import { CAMERA,chaseAxis } from '../client/src/camera.ts'
 import { keyboard } from '../client/src/controls.ts'
-import { neutral,practice,stepPractice,stepSquads,type Controls } from '../shared/training.ts'
-import { BALL,distance,speed } from '../shared/physics.ts'
-import { contactPoint,phase,timings,type Style } from '../shared/shots.ts'
+import { neutral,practice,restart,stepPractice,stepSquads,type Controls } from '../shared/training.ts'
+import { BALL,HZ,distance,origin,speed } from '../shared/physics.ts'
+import { contactPoint,phase,powerBarEval,timings,type Style } from '../shared/shots.ts'
+import { KICKOFF,POWER_BAR } from '../shared/tuning.ts'
 import { anchorAt,poseAt } from '../shared/shotPose.ts'
 import { LanSession } from '../client/src/sync.ts'
-import { matchClock } from '../shared/rules.ts'
+import { matchClock,stepMatch } from '../shared/rules.ts'
 
 const idle=neutral()
 const shot={...idle,shoot:true}
 function start(kind:Style,extra:Partial<Controls>={}) {
   const s=practice('striker'),p=s.players[2]!
+  s.kickoffLocked=false; s.kickoffTakerId=-1
   p.x=kind==='long'?-.84:8
   s.ball.x=p.x+.84
   if (kind==='volley') Object.assign(s.ball,{y:.97,vy:1})
@@ -224,4 +226,160 @@ it('allows the volley setup only in free practice and leaves X separate from Q +
     pad.down('KeyQ');pad.down('KeyW')
     expect(pad.sample(0,0).action).toBe('loftThrough')
   }
+})
+
+describe('gameplay bug fixes (10.1 & 10.2)',()=>{
+  it('shoots accurately in all 8 directions, diagonals after moving right, and sudden reversals (10.1)',()=>{
+    const dirs=[[1,0],[1,-1],[0,-1],[-1,-1],[-1,0],[-1,1],[0,1],[1,1]] as const
+    for (const [dx,dz] of dirs) {
+      // Standing still
+      const stand=practice('striker')
+      stand.kickoffLocked=false; stand.kickoffTakerId=-1
+      stand.players[2]!.x=6; stand.ball.x=6.84
+      for (let t=0;t<4;t++) stepPractice(stand,{...idle,x:dx,z:dz,charging:true})
+      stepPractice(stand,{...idle,x:dx,z:dz,shoot:true})
+      for (let t=0;t<30 && !stand.release;t++) stepPractice(stand,{...idle,x:dx,z:dz})
+      expect(stand.release).toBeDefined()
+      const standDot=(stand.release!.vx*dx+stand.release!.vz*dz)/(Math.hypot(stand.release!.vx,stand.release!.vz)*Math.hypot(dx,dz))
+      expect(standDot).toBeGreaterThan(.92)
+
+      // Moving right then suddenly steering diagonally / reversing and shooting
+      for (const wait of [0,1,2,4]) {
+        const run=practice('striker')
+        run.kickoffLocked=false; run.kickoffTakerId=-1
+        for (let t=0;t<20;t++) stepPractice(run,{...idle,x:1,z:0})
+        for (let t=0;t<wait;t++) stepPractice(run,{...idle,x:dx,z:dz,charging:true})
+        stepPractice(run,{...idle,x:dx,z:dz,shoot:true})
+        for (let t=0;t<30 && !run.release;t++) stepPractice(run,{...idle,x:dx,z:dz})
+        expect(run.release).toBeDefined()
+        const runDot=(run.release!.vx*dx+run.release!.vz*dz)/(Math.hypot(run.release!.vx,run.release!.vz)*Math.hypot(dx,dz))
+        expect(runDot).toBeGreaterThan(.92)
+        expect(run.players[2]!.facing.x*dx+run.players[2]!.facing.z*dz).toBeGreaterThan(.99)
+      }
+    }
+  })
+
+  it('locks dribbling at kickoff, keeps opponents out of centre circle, and prevents double-touch (10.2)',()=>{
+    // Start of match
+    const s=practice('striker',true)
+    expect(s.kickoffLocked).toBe(true)
+    expect(s.kickoffTakerId).toBe(2)
+    // Walking and holding shoot cannot dribble or charge power bar during kickoff lock
+    for (let t=0;t<25;t++) stepPractice(s,{...idle,x:1,charging:true})
+    expect(s.ball).toEqual(origin())
+    expect(s.dribbler).toBe(-1)
+    expect(s.players[2]!.barValue).toBe(0)
+    // Opponents stay outside the 3 m centre circle
+    for (const i of [3,4,5]) {
+      expect(Math.hypot(s.players[i]!.x,s.players[i]!.z)).toBeGreaterThanOrEqual(KICKOFF.circleRadius)
+    }
+    // Reset to taker position and take valid kickoff pass -> unlocks kickoff, blocks double-touch
+    restart(s,0)
+    stepPractice(s,{...idle,pass:true})
+    expect(s.kickoffLocked).toBe(false)
+    expect(s.kickoffTakerId).toBe(2)
+    expect(speed(s.ball)).toBeGreaterThan(3)
+    // Taker cannot immediately re-dribble before another player touches
+    const taker=s.players[2]!
+    s.ball.x=taker.x+.7; s.ball.z=taker.z; s.ball.vx=0; s.ball.vz=0; s.loose=0
+    stepPractice(s,{...idle,x:1})
+    expect(s.dribbler).toBe(-1)
+    // Another player touches -> clears kickoffTakerId so normal play resumes
+    s.ball.x=s.players[0]!.x+.5; s.ball.z=s.players[0]!.z
+    stepPractice(s,idle)
+    expect(s.kickoffTakerId).toBe(-1)
+
+    // Repeats after a goal
+    s.score=[1,0]; s.pause=1
+    stepPractice(s,idle)
+    expect(s.kickoffLocked).toBe(true)
+    expect(s.kickoffTakerId).toBe(2)
+
+    // Repeats at start of second half (Blue kicks off, Red stays outside centre circle)
+    const clock=matchClock()
+    clock.phase='interval'; clock.remaining=1
+    const m=practice('striker',false)
+    restart(m,1)
+    stepMatch(clock,m,[])
+    expect(clock.phase).toBe('second')
+    expect(m.kickoffLocked).toBe(true)
+    expect(m.kickoffTakerId).toBe(5)
+    expect(m.kickoffTeam).toBe(1)
+    // Red tries to run into centre circle -> blocked outside 3 m
+    for (let t=0;t<40;t++) stepMatch(clock,m,[{...idle,x:1,z:-1},{...idle,x:1,z:1},{...idle,x:1,z:0}])
+    for (const i of [0,1,2]) {
+      expect(Math.hypot(m.players[i]!.x,m.players[i]!.z)).toBeGreaterThanOrEqual(KICKOFF.circleRadius)
+    }
+  })
+})
+
+describe('FC Online power bar (section 9)',()=>{
+  it('gives higher power and smaller deviation in the yellow zone vs red zones and is seed-reproducible',()=>{
+    const a=powerBarEval({seed:42},'instep',.80,1)
+    const b=powerBarEval({seed:42},'instep',.80,1)
+    expect(a).toEqual(b)
+    expect(a.zone).toBe('sweet')
+    const low=powerBarEval({seed:42},'instep',.25,1)
+    const high=powerBarEval({seed:42},'instep',.98,1)
+    expect(low.zone).toBe('low')
+    expect(high.zone).toBe('high')
+    expect(a.power).toBeGreaterThan(low.power)
+    expect(a.deviationDeg).toBeLessThan(low.deviationDeg)
+    expect(a.deviationDeg).toBeLessThan(high.deviationDeg)
+    expect(high.overhit).toBeGreaterThan(.5)
+    // Low stamina increases deviation up to 1.5x
+    const tired=powerBarEval({seed:42},'instep',.80,0)
+    expect(tired.deviationDeg).toBeCloseTo(a.deviationDeg*1.5,5)
+  })
+
+  it('does not show bar on short tap, cancels on lost ball or state change, and makes keeper saves harder in sweet spot',()=>{
+    // Short tap (< 0.15s) fires fixed low tap shot
+    const tapState=practice('striker')
+    tapState.kickoffLocked=false; tapState.kickoffTakerId=-1
+    tapState.players[2]!.x=8; tapState.ball.x=8.84
+    for (let t=0;t<4;t++) stepPractice(tapState,{...idle,charging:true})
+    expect(tapState.players[2]!.charge).toBeLessThan(POWER_BAR.tapSeconds)
+    stepPractice(tapState,{...idle,shoot:true})
+    expect(tapState.players[2]!.swing?.kind).toBe('tap')
+
+    // Losing ball while charging cancels bar and prevents shot on release
+    const lost=practice('striker')
+    lost.kickoffLocked=false; lost.kickoffTakerId=-1
+    lost.players[2]!.x=8; lost.ball.x=8.84
+    for (let t=0;t<20;t++) stepPractice(lost,{...idle,charging:true})
+    expect(lost.players[2]!.barState).toBe('charging')
+    lost.ball.x=14 // ball lost
+    stepPractice(lost,{...idle,charging:true})
+    expect(lost.players[2]!.barState).toBe('cancelled')
+    expect(lost.players[2]!.barValue).toBe(0)
+    stepPractice(lost,{...idle,shoot:true})
+    expect(lost.players[2]!.swing).toBeUndefined()
+
+    // Switching player while charging cancels bar immediately
+    const sw=practice('striker')
+    sw.kickoffLocked=false; sw.kickoffTakerId=-1
+    sw.players[2]!.x=8; sw.ball.x=8.84
+    for (let t=0;t<15;t++) stepPractice(sw,{...idle,charging:true})
+    stepPractice(sw,{...idle,change:true})
+    expect(sw.players[2]!.barState).toBe('idle')
+    expect(sw.players[2]!.barValue).toBe(0)
+
+    // Keeper saves fewer sweet-spot shots than red-zone shots at identical velocity/trajectory
+    let sweetGoals=0, lowGoals=0
+    for (let i=0;i<120;i++) {
+      for (const zone of ['sweet','low'] as const) {
+        const ks=practice('striker')
+        ks.kickoffLocked=false; ks.kickoffTakerId=-1
+        ks.seed=(i*1103515245+12345)>>>0
+        ks.difficulty='normal'
+        ks.started=true
+        const z=(i%7-3)*.65
+        ks.release={tick:1,slot:2,kind:'instep',x:10,z,y:0,vx:26,vz:0,power:26,zone}
+        Object.assign(ks.ball,{x:10,z,vx:26,vz:0,y:.2,vy:1.5})
+        for (let t=0;t<60 && !ks.pause && ks.lastTouch!==7;t++) stepPractice(ks,idle)
+        if (ks.pause) { if (zone==='sweet') sweetGoals++; else lowGoals++ }
+      }
+    }
+    expect(sweetGoals).toBeGreaterThan(lowGoals)
+  })
 })

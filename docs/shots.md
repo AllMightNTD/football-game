@@ -57,19 +57,38 @@ Hai dòng cuối là phản ứng tiếp sau cú đá, không cộng thêm một
 ```mermaid
 stateDiagram-v2
     [*] --> DiChuyen
-    DiChuyen --> LayDa: Chốt hướng và kiểu sút
+    DiChuyen --> LayLuc: Giữ D trên ngưỡng tap (0,15s)
+    LayLuc --> DiChuyen: Huy thanh (mất bóng / va chạm / tạm dừng / đổi người / kickoffLocked)
+    LayLuc --> LayDa: Nhả phím — chốt lực, vùng và độ lệch
+    DiChuyen --> LayDa: Chạm nhanh (<0,15s) / Volley / PowerShot
     DiChuyen --> Hut: Nhấn nhanh ngoài tầm
     LayDa --> LoangChoang: Bị tắc bóng mạnh
     LoangChoang --> DiChuyen: Hết phản ứng
-    LayDa --> Hut: Sai thời điểm hoặc mất tầm
+    LayDa --> Hut: Sai thời điểm, mất tầm hoặc quá lực sát mép
     LayDa --> ChamBong: Đến khung chạm và còn trong tầm
-    ChamBong --> VungTiep: Ghi thời điểm và truyền lực
+    ChamBong --> VungTiep: Ghi lực, vùng thanh và truyền lực
     VungTiep --> BiCan: Đối phương chạm bóng
     VungTiep --> HoiPhuc: Hết đà
     HoiPhuc --> DiChuyen: Có hướng chạy hoặc hết thời gian
     Hut --> DiChuyen: Hết 18 khung
     BiCan --> DiChuyen: Hết 16 khung
 ```
+
+## Thanh lực sút chuẩn FC Online và khóa giao bóng
+
+```mermaid
+stateDiagram-v2
+    [*] --> idle
+    idle --> charging: Giữ phím sút khi giữ bóng hợp lệ (không kickoffLocked)
+    charging --> released: Nhả phím sút (chốt lực, vùng đỏ/vàng/đỏ và độ lệch theo seed)
+    charging --> cancelled: Mất bóng / va chạm / tạm dừng / bàn thắng / hết hiệp / đổi người
+    released --> idle: Hết tín hiệu phản hồi (26 khung)
+    cancelled --> idle: Nhả hết phím (không kích hoạt sút)
+```
+
+- **Vị trí thanh lực**: Ngay trên đầu cầu thủ đang điều khiển (3 vùng: đỏ đầu `0–75%`, vàng tối ưu `75–85%`, đỏ cuối `85–100%`, kèm kim chạy đổi màu, tín hiệu `CHUẨN!`, âm tick/nhấn và rung nhẹ trên mobile). Có thể bật/tắt trong **Esc → Thanh lực FC Online** hoặc `POWER_BAR.enabled` trong [tuning.ts](../shared/tuning.ts).
+- **Khóa giao bóng (10.2)**: `KICKOFF.enabled` khóa rê bóng và thanh lực tại giao bóng giữa sân (đầu trận, sau bàn thắng, đầu hiệp 2), giữ đối phương ngoài vòng tròn `3 m`, chỉ mở khóa khi có cú chuyền/sút giao bóng hợp lệ và cấm người giao bóng chạm lần 2 trước khi cầu thủ khác chạm.
+- **Sút chéo (10.1)**: `SHOT_AIM.enabled` giới hạn xung tiếp tuyến trong `carry()`, bỏ tự va chạm khi đang rê, khóa hướng khi bắt đầu vung chân và xoay mesh ngay theo `swing.aim`.
 
 ## Đồng bộ chân, bóng và thủ môn
 
@@ -91,7 +110,9 @@ stateDiagram-v2
 | camera.ts | zoomMin, zoomMax, sprintZoom, shotZoom | 0,68–1,65 lần. Nới tối đa 8% theo tốc độ chạy, 19% khi theo đường bóng. |
 | [shots.ts](../shared/shots.ts) | timings, SHOT | Khung chạm, vung tiếp, hồi phục, hệ số lực và độ lệch trong bảng trên. Ngưỡng chạm nhanh 0,14 s, chạy 3 m/s, sút xa 15 m, xoáy đầu 0,94 rad/s. |
 | [physics.ts](../shared/physics.ts) | shotSpeed, spin | Tốc độ cơ sở 18–31 m/s. Xoáy còn 98,2% sau mỗi bước, hết khi vận tốc dưới 6 m/s. |
-| [tuning.ts](../shared/tuning.ts) | POWER | ×1,3 trên tốc độ tối đa, tức 40,3 m/s. Lệch tối đa ±4°, lấy đà 0,45 s, hồi 12 s, chi phí 0. |
+| [tuning.ts](../shared/tuning.ts) | POWER_BAR | Bật/tắt thanh lực FC Online, tap `0,15 s`, hàm tuyến tính/ease-in, vùng vàng mặc định `75–85%` (`center 0,80`, `halfWidth 0,05`), hệ số độ lệch `1,4°`, thể lực `1,0→1,5`, giảm cản thủ môn vùng vàng `24%/16%/10%`. |
+| tuning.ts | KICKOFF, SHOT_AIM | Bật/tắt khóa giao bóng (`circleRadius 3 m`, `lockSeconds 0,2 s`, `botDelay 0,65 s`) và giới hạn kéo bóng khi rẽ chéo (`maxCarryPull 9,5 m/s`). |
+| tuning.ts | POWER | ×1,3 trên tốc độ tối đa, tức 40,3 m/s. Lệch tối đa ±4°, lấy đà 0,45 s, hồi 12 s, chi phí 0. |
 | tuning.ts | NET | Độ cứng 112, giảm chấn 9, biên độ cơ sở 0,64 m, bán kính 1,12 m. [net.ts](../client/src/net.ts) trả đỉnh lưới về gốc sau 1,35 s. |
 
 | Mức thủ môn trong KEEPER | Trễ (s) | Tốc độ (m/s) | Tầm lao (m) | Cản cơ sở | Bắt dính cơ sở | Sai số (m) |

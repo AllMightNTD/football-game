@@ -3,6 +3,7 @@ import type { Quality } from './preferences.ts'
 import { poseLayer } from './poseLayer.ts'
 import { anchorAt } from '../../shared/shotPose.ts'
 import { timings } from '../../shared/shots.ts'
+import { POWER_BAR } from '../../shared/tuning.ts'
 import { CAMERA, chaseAxis, damping, traceBall } from './camera.ts'
 import { skillFX } from './skillFX.ts'
 import { netMotion } from './net.ts'
@@ -113,9 +114,10 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
       const lean=cut ? -.27 : 0
       body.rotation.z+=(lean-body.rotation.z)*(dt ? 1-Math.exp(-21*dt) : 1)
       body.position.set(p.x,lift-drop,p.z)
-      const angle = Math.atan2(p.facing.x,p.facing.z) - (clip === 'idle' && !p.swing ? .41*p.facing.x : 0)
+      const face = p.swing ? p.swing.aim : p.facing
+      const angle = Math.atan2(face.x,face.z) - (clip === 'idle' && !p.swing ? .41*face.x : 0)
       const diff = angle - body.rotation.y
-      body.rotation.y += Math.atan2(Math.sin(diff),Math.cos(diff)) * (p.swing && p.windup<=2 ? 1 : dt ? 1-Math.exp(-21*dt) : 1)
+      body.rotation.y += Math.atan2(Math.sin(diff),Math.cos(diff)) * (p.swing ? 1 : dt ? 1-Math.exp(-21*dt) : 1)
       contact.position.set(p.x,.025,p.z)
       cast.position.set(p.x+.43,.02,p.z-.32)
     }
@@ -280,7 +282,7 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
         const name = player.keeper ? 'TM · AI' : !seat ? 'Máy' : seat.online ? seat.name : 'Mất mạng'
         const point = project(player.x,2.18,player.z)
         const w = Math.min(117,ctx.measureText(name).width+18)
-        let y = point.y - (selected ? (state.charge ? 38 : 26) : 10)
+        let y = point.y - (selected ? (state.charge || player.barFeedback ? 44 : 26) : 10)
         const x = Math.max(w/2, Math.min(width-w/2,point.x))
         if (point.x < 0 || point.x > width || point.y < 0 || point.y > height) continue
         y=Math.max(11,y)
@@ -322,7 +324,50 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
     ctx.lineTo(head.x+8,head.y-11)
     ctx.lineTo(head.x,head.y)
     ctx.fill()
-    if (state.charge) {
+    if (POWER_BAR.enabled) {
+      const charging = p.barState === 'charging' && p.charge >= POWER_BAR.tapSeconds && !!p.barKind
+      const showingFeedback = !charging && p.barFeedback > 0 && !!p.barKind
+      if (charging || showingFeedback) {
+        const profile = POWER_BAR.profiles[p.barKind!]
+        const g = clamp(charging ? p.barValue : p.barReleasedValue, 0, 1)
+        const sweetStart = clamp(profile.center - profile.halfWidth, 0, 1)
+        const sweetEnd = clamp(profile.center + profile.halfWidth, 0, 1)
+        const inSweet = g >= sweetStart && g <= sweetEnd
+        const blink = showingFeedback && p.barZone === 'sweet' && Math.floor(p.barFeedback / 3) % 2 === 0
+        const bw = 76, bh = 10, bx = head.x - bw / 2, by = head.y - 28
+        ctx.fillStyle = blink ? '#fff59d' : '#061727'
+        ctx.beginPath()
+        ctx.roundRect(bx - 2, by - 2, bw + 4, bh + 4, 4)
+        ctx.fill()
+        // Red low (underhit), yellow optimal (sweet spot), red high (overhit).
+        const s1 = bw * sweetStart, s2 = bw * sweetEnd
+        ctx.fillStyle = '#d9483b'
+        ctx.fillRect(bx, by, s1, bh)
+        ctx.fillStyle = inSweet || blink ? '#fff066' : '#f7c932'
+        ctx.fillRect(bx + s1, by, s2 - s1, bh)
+        ctx.fillStyle = '#b4232c'
+        ctx.fillRect(bx + s2, by, bw - s2, bh)
+        // Sweet-spot tick marks.
+        ctx.fillStyle = '#061727aa'
+        ctx.fillRect(bx + s1 - .5, by, 1, bh)
+        ctx.fillRect(bx + s2 - .5, by, 1, bh)
+        // Moving needle / locked indicator.
+        const nx = bx + bw * g
+        ctx.fillStyle = inSweet ? '#ffffff' : '#ffe9b0'
+        ctx.strokeStyle = inSweet ? '#ffb300' : '#061727'
+        ctx.lineWidth = 1.4
+        ctx.beginPath()
+        ctx.roundRect(nx - 2, by - 3, 4, bh + 6, 2)
+        ctx.fill()
+        ctx.stroke()
+        if (showingFeedback && p.barZone === 'sweet') {
+          ctx.font = '800 10px "Be Vietnam Pro", sans-serif'
+          ctx.textAlign = 'center'
+          ctx.fillStyle = blink ? '#ffffff' : '#ffef6b'
+          ctx.fillText('CHUẨN!', head.x, by - 6)
+        }
+      }
+    } else if (state.charge) {
       ctx.fillStyle = '#061727'
       ctx.fillRect(head.x-30,head.y-22,60,7)
       ctx.fillStyle = state.charge >= 1.28 ? '#ff7141' : '#ffdf36'

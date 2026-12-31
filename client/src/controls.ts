@@ -23,6 +23,8 @@ export function keyboard(state: Practice, lan: boolean, reset: () => void, wasd:
       const p=state.players[state.selected]!
       if (near() && !state.pause && !state.setPiece && !p.swing && !p.recovery && (state.ball.y??0)===0) {
         state.started=true
+        state.kickoffLocked=false
+        state.kickoffTakerId=-1
         state.dribbler=-1
         state.loose=0
         state.effect=undefined
@@ -35,7 +37,7 @@ export function keyboard(state: Practice, lan: boolean, reset: () => void, wasd:
     if ((k==='chip'||k==='curl'||k==='lob') && keys.has('shoot')) finish=k==='lob'?'chip':k
     if (k === 'shoot') {
       finish = keys.has('chip') || keys.has('lob') ? 'chip' : keys.has('curl') ? 'curl' : undefined
-      if (state.heldBy>=0 || !canAim(state.players[state.selected]!,state.ball)) {
+      if (state.heldBy>=0 || (state.dribbler!==state.selected && !canAim(state.players[state.selected]!,state.ball))) {
         keys.delete(k); keys.add('press'); pressTicks=0
       }
     }
@@ -75,6 +77,7 @@ export function keyboard(state: Practice, lan: boolean, reset: () => void, wasd:
     input.z = z || Number(keys.has('down')) - Number(keys.has('up'))
     input.sprint = keys.has('fast')
     input.charging = keys.has('shoot')
+    if (input.charging && !input.action && finish) input.action = finish
     input.shield = keys.has('shield')
     input.press = keys.has('press')
     if (input.press) pressTicks++

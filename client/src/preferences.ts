@@ -8,7 +8,7 @@ export const names={
 }
 export type Action=keyof typeof names
 export type Layout=Partial<Record<Action,string>>
-export type Preferences={quality:Quality;stats:boolean;classic:Layout;wasd:Layout}
+export type Preferences={quality:Quality;stats:boolean;powerBar:boolean;classic:Layout;wasd:Layout}
 export function defaults(wasd:boolean):Layout {
   return wasd ? {
     left:'KeyA',up:'KeyW',down:'KeyS',right:'KeyD',fast:'ShiftLeft',shoot:'Space',
@@ -43,7 +43,7 @@ function restore(wasd:boolean,saved?:Layout) {
 export function preferences(saved?:Partial<Preferences>):Preferences {
   return {
     quality:saved?.quality==='fast'||saved?.quality==='high'?saved.quality:'auto',
-    stats:saved?.stats===true,classic:restore(false,saved?.classic),wasd:restore(true,saved?.wasd),
+    stats:saved?.stats===true,powerBar:saved?.powerBar!==false,classic:restore(false,saved?.classic),wasd:restore(true,saved?.wasd),
   }
 }
 

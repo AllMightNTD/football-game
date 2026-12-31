@@ -109,6 +109,10 @@ export class LanSession {
     this.state.restricted=s.restricted
     this.state.heldBy = s.heldBy
     this.state.difficulty = s.difficulty
+    this.state.kickoffLocked = s.kickoffLocked
+    this.state.kickoffTakerId = s.kickoffTakerId
+    this.state.kickoffTeam = s.kickoffTeam
+    this.state.kickoffTimer = s.kickoffTimer
   }
 
   sample(dt: number, now = performance.now()) {

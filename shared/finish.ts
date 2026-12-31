@@ -1,14 +1,21 @@
 import { BALL, END, HZ, SIDE, clamp, distance, speed } from './physics.ts'
 import { touch } from './futsal.ts'
-import { POWER, draw } from './tuning.ts'
+import { POWER, POWER_BAR, SHOT_AIM, draw } from './tuning.ts'
 import { anchorAt } from './shotPose.ts'
 import { SHOT, begin, contactPoint, interrupt, phase, reaction, selectShot, timings, trajectory } from './shots.ts'
 import type { Controls, Player, Practice } from './training.ts'
 
 export function requestShot(s:Practice,i:number,cmd:Controls,nearest:boolean,owner:number) {
   const p=s.players[i]!, b=s.ball
+  if (p.barCancelled) {
+    // Charging was cancelled mid-hold (lost ball, collision, state change): do not fire a shot on release.
+    p.barCancelled=false
+    p.barState='idle'
+    p.charge=p.barValue=0
+    return
+  }
   if (p.recovery || p.swing || p.burst || s.heldBy>=0) return
-  const controlled=nearest && !s.loose && (owner===i || (owner<0 && speed(b)<10 && (b.y??0)<.42))
+  const controlled=nearest && !s.loose && (owner===i || (owner<0 && speed(b)<(SHOT_AIM.enabled ? 12 : 10) && (b.y??0)<.42))
   if (cmd.action==='power' && (!controlled || p.reload)) return
   const kind=selectShot(p,b,cmd)
   if (cmd.action==='power' && kind!=='power') return
@@ -16,7 +23,7 @@ export function requestShot(s:Practice,i:number,cmd:Controls,nearest:boolean,own
   // unless the player also supplies a horizontal arrow.
   const aim=kind==='curl' && cmd.z ? {x:Math.sign(cmd.x)||(p.team?-1:1),z:0} :
     cmd.x || cmd.z ? cmd : p.facing
-  begin(p,b,kind,aim,cmd.z)
+  begin(p,b,kind,aim,cmd.z,s)
   p.swing!.controlled=controlled && kind!=='volley' && kind!=='whiff'
 }
 
@@ -45,7 +52,7 @@ export function advanceSwing(s:Practice,i:number) {
   a.frame++
   p.windup=t.contact-a.frame
   p.charge=a.kind==='power'?1.3*a.frame/t.contact:0
-  if (a.controlled && !a.fixed && d<1.36 && y<.42 && speed(b)<12 && s.dribbler<0) {
+  if (a.controlled && !a.fixed && d<1.36 && y<.42 && (SHOT_AIM.enabled ? (a.frame===1 || speed(b)<14) : speed(b)<12) && s.dribbler<0) {
     // A planted strike can turn around the ball. A free pass or volley keeps travelling.
     s.dribbler=i
     touch(s,i)
@@ -64,8 +71,9 @@ export function advanceSwing(s:Practice,i:number) {
   p.charge=0
   const volley=a.kind==='volley'
   const late=Math.max(0,(d-1.04)/.3,volley?Math.abs(y-a.height)-.2:0)
+  const badTiming=!a.fixed && a.missRisk ? draw(s)<a.missRisk : false
   if (!a.fixed && (d>1.34 || (volley ? y<.20 || y>SHOT.maxVolley : y>.58) ||
-      (s.dribbler>=0 && s.dribbler!==i) || (late>0 && draw(s)<late*.68))) {
+      (s.dribbler>=0 && s.dribbler!==i) || (late>0 && draw(s)<late*.68) || badTiming)) {
     reaction(p,'whiff')
     return
   }
@@ -80,10 +88,14 @@ export function advanceSwing(s:Practice,i:number) {
   Object.assign(b,{vx:direction.x*power,vz:direction.z*power,vy:lift,y:volley?y:0,spin,powered:power>31})
   const kind=a.kind==='power'||a.kind==='curl'||a.kind==='chip'?a.kind:'shot'
   s.effect={tick:s.ticks,kind,power,team:p.team,direction,x:b.x,z:b.z,y:b.y}
-  s.release={tick:s.ticks,slot:i,kind:a.kind,x:b.x,z:b.z,y:b.y??0,vx:b.vx,vz:b.vz}
+  s.release={tick:s.ticks,slot:i,kind:a.kind,x:b.x,z:b.z,y:b.y??0,vx:b.vx,vz:b.vz,power,zone:a.zone}
+  if (s.kickoffLocked) s.kickoffLocked=false
   touch(s,i)
   s.dribbler=-1
   s.loose=12
   p.recovery=t.follow+t.recovery+1
+  if (POWER_BAR.enabled) {
+    p.stamina=Math.max(0,p.stamina-(a.kind==='power'?POWER_BAR.powerStaminaCost:POWER_BAR.shotStaminaCost))
+  }
   if (a.kind==='power') p.reload=Math.round(POWER.cooldown*HZ)
 }
