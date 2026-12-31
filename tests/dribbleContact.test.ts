@@ -68,6 +68,16 @@ it('checks the sampled shoe at the marker, including its side and orientation', 
   }
 })
 
+it('consumes a grazing pass without pushing when the shoe is receding at the marker', () => {
+  const b = origin()
+  const grazing: Attempt = {
+    ...attempt, from: [.27, BALL, -.216], to: [-.03, BALL, -.216],
+    marker: { fraction: .98, point: [-.024, BALL, -.216], facing: { x: 0, z: 1 } },
+  }
+  expect(resolveTouch(plan, grazing, b, -1)).toEqual({ consumed: 7, applied: false })
+  expect(b).toEqual(origin())
+})
+
 it('requires a successful reception for control and releases a lost ball', () => {
   expect(possessionAfter(false, false, 'Free')).toBe('Free')
   expect(possessionAfter(true, false, 'Free')).toBe('Receiving')

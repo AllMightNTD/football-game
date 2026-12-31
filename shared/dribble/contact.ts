@@ -26,6 +26,8 @@ function approaching({ from, to, hit, marker }: Attempt, b: Football) {
     const rx = b.x + fraction * (end.x - b.x) - point[0]
     const rz = b.z + fraction * (end.z - b.z) - point[2]
     const ry = BALL + (b.y ?? 0) + fraction * ((end.y ?? 0) - (b.y ?? 0)) - point[1]
+    // A grazing pass may have been approaching at tick start but be leaving now.
+    if (!(rx * dx + ry * dy + rz * dz > 0)) return false
     if (!(Math.abs(Math.hypot(rx, ry, rz) - BALL) <= .025 && rx * facing.x + rz * facing.z >= 0)) return false
     const inward = (hit.touch.foot === 'R' ? 1 : -1) * (rx * facing.z - rz * facing.x)
     if (hit.touch.surface === 'inside' && inward < 0 || hit.touch.surface === 'outside' && inward > 0) return false
