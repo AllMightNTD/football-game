@@ -4,6 +4,7 @@ import type { Intent } from './intent.ts'
 import type { ActionId, Contact, Foot, MotionSet, Surface } from './motion.ts'
 import { moveRunner, type Runner } from './movement.ts'
 import { predictRoll, solveRoll } from './prediction.ts'
+import { movementIntent } from './transitions.ts'
 
 export type Plan = {
   id: number, epoch: number, cycle: number, index: number, foot: Foot, surface: Surface,
@@ -41,7 +42,7 @@ function upcoming(c: Cursor, set: MotionSet, rates: Rates, after: ActionId,
       first = marker
     }
     c = next
-    r = moveRunner(r, intent)
+    r = moveRunner(r, typeof rates === 'function' ? movementIntent(c.action, c.cycles, intent, set) : intent)
   }
   return null
 }
@@ -108,7 +109,7 @@ export function planTouch(id: number, tick: number, r: Runner, i: Intent, b: Foo
   if (!ball) return null
   if (!reachable(hit.runner, hit.touch, ball)) return null
   const target = receptionCenter(next.runner, next.touch, next.action)
-  const limit = speedLimits[i.mode]
+  const limit = hit.action === 'SprintStart' || hit.action === 'SprintDribble' ? speedLimits.sprint : speedLimits[i.mode]
   if (!target || !solveRoll(ball, target, next.delay - hit.delay, limit, obstacles)) return null
   return {
     id, epoch: hit.epoch, cycle: hit.cycle, index: hit.index, foot: hit.touch.foot, surface: hit.touch.surface,

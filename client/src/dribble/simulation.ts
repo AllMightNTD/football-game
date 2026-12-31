@@ -1,10 +1,11 @@
 import { Object3D, Quaternion, Vector3, type AnimationClip } from 'three'
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
-import { BALL, HZ, SIDE, distance, origin, speed, stepBall, type Body, type Football } from '../../../shared/physics.ts'
+import { BALL, HZ, SIDE, distance, origin, speed, stepBall, type Body, type Football, type Point } from '../../../shared/physics.ts'
 import { possessionAfter, resolveTouch, type Possession } from '../../../shared/dribble/contact.ts'
 import { planTouch, receptionCenter } from '../../../shared/dribble/planner.ts'
 import { solveRoll } from '../../../shared/dribble/prediction.ts'
 import { moveRunner, type Runner } from '../../../shared/dribble/movement.ts'
+import { blendModeFor, chooseTransition, initialTransition, movementIntent, type Transition } from '../../../shared/dribble/transitions.ts'
 import type { Hit } from '../../../shared/dribble/events.ts'
 import type { Intent } from '../../../shared/dribble/intent.ts'
 import type { MotionSet } from '../../../shared/dribble/motion.ts'
@@ -46,9 +47,26 @@ function freezeRunner(runner: Runner): RunnerState {
 
 const start = () => freezeRunner({ ...origin(), facing: { x: 0, z: 1 } })
 
-export function createSimulation(rig: Object3D, clips: AnimationClip[], set: MotionSet) {
+export type SimulationOptions = {
+  start?: { x?: number, z?: number, facing?: Point }
+}
+
+export function createSimulation(rig: Object3D, clips: AnimationClip[], set: MotionSet, options?: SimulationOptions) {
+  const initialRunner = () => {
+    const f = options?.start?.facing ?? { x: 0, z: 1 }
+    const len = Math.hypot(f.x, f.z) || 1
+    return freezeRunner({
+      ...origin(),
+      x: options?.start?.x ?? 0,
+      z: options?.start?.z ?? 0,
+      facing: { x: f.x / len, z: f.z / len },
+    })
+  }
   const feet = makeFeet(rig, set)
   const animator = makeAnimator(rig, clips, set)
+  let runner = initialRunner()
+  rig.position.set(runner.x, 0, runner.z)
+  rig.rotation.y = Math.atan2(runner.facing.x, runner.facing.z)
   let supportReachable = feet.solve(animator.cursor)
   const view = clone(rig)
   const nodes: Object3D[] = []
@@ -73,7 +91,6 @@ export function createSimulation(rig: Object3D, clips: AnimationClip[], set: Mot
   }
   snapshot()
 
-  let runner = start()
   const obstacles: Body[] = []
   function kickoff(): Football {
     return { ...origin(), ...receptionCenter(runner, set.clips.Dribble.contacts[0]!) }
@@ -81,11 +98,12 @@ export function createSimulation(rig: Object3D, clips: AnimationClip[], set: Mot
   let ball = kickoff(), owner: Possession = 'Free'
   let time = 0, consumed = -1, released = false
   let launchEnd = 0, touchline = 0
+  let transition: Transition = initialTransition()
   function steer(intent: Intent): Intent {
     const { action, cycles } = animator.cursor
-    if (action !== 'Dribble' || (intent.dir.x === 0 && intent.dir.z === 0)) return intent
+    if ((action !== 'Dribble' && action !== 'SprintDribble') || (intent.dir.x === 0 && intent.dir.z === 0)) return intent
     const phase = cycles % 1
-    const plant = set.clips.Dribble.footLocks.find(l => l.startPhase <= phase && phase < l.endPhase)
+    const plant = set.clips[action].footLocks.find(l => l.startPhase <= phase && phase < l.endPhase)
     if (!plant) return intent
     const { facing: f } = runner, { dir } = intent
     const turn = -Math.atan2(f.x * dir.z - f.z * dir.x, f.x * dir.x + f.z * dir.z)
@@ -106,25 +124,43 @@ export function createSimulation(rig: Object3D, clips: AnimationClip[], set: Mot
     if (intent.dir.z * touchline > .999) intent = { ...intent, dir: { x: 0, z: 0 } }
     else if (intent.dir.x || intent.dir.z) touchline = 0
     const { facing } = runner
-    const next = moveRunner(runner, steer(intent))
-    const mps = speed(next)
-    const id = mps < .15 ? 'Idle' : 'Dribble'
+    const paced = movementIntent(animator.cursor.action, animator.cursor.cycles, intent, set, owner)
+    const next = moveRunner(runner, steer(paced))
+    let desired = chooseTransition(animator.cursor, intent, next, owner, set, transition)
+    // Only enter SprintStart when the frame-12 push can actually reach the ball and solve the chase.
+    if (desired.action === 'SprintStart' && animator.cursor.action !== 'SprintStart') {
+      const probe = { action: 'SprintStart' as const, epoch: animator.cursor.epoch + 1, cycles: 0 }
+      const feasible = !released && planTouch(time, time, next, intent, ball, probe, set,
+        animator.rateAt, desired.after, desired.afterPhase, obstacles)
+      if (!feasible) {
+        desired = {
+          state: 'Dribble', action: 'Dribble', phase: animator.cursor.cycles % 1,
+          after: 'Dribble', afterPhase: 0, committed: false,
+        }
+      }
+    }
+    transition = desired
+    const id = transition.action
     if (animator.cursor.action !== id) {
-      let phase = animator.entryPhase(id)
+      let phase = id === 'SprintStart' || (id === 'SprintDribble' && animator.cursor.action === 'SprintStart')
+        || (id === 'Dribble' && (animator.cursor.action === 'SprintStart' || animator.cursor.action === 'SprintDribble'))
+        ? transition.phase
+        : animator.entryPhase(id)
       // Turn over the inside support on launch. Keep the phase of a dribble still fading out.
       const turn = facing.z * next.facing.x - facing.x * next.facing.z
       if (id === 'Dribble' && phase === 0 && turn < -1e-6) {
         phase = set.clips.Dribble.footLocks.find(lock => lock.foot === 'R')!.startPhase
       }
-      animator.select(id, intent.mode, phase)
+      animator.select(id, blendModeFor(id, intent.mode), phase)
       launchEnd = set.clips[id].footLocks.find(l => l.startPhase <= phase && phase < l.endPhase)?.endPhase ?? 0
     }
     const from = animator.cursor
     // Require separation after losing a plan. The greatest measured straight
     // lead during a reception is 0.71 m, so a live roll cannot re-arm itself.
     if (distance(ball, runner) > .8) released = false
-    const plan = !released && intent.mode !== 'sprint' && (intent.dir.x || intent.dir.z)
-      ? planTouch(time, time, next, intent, ball, from, set, animator.rateAt, 'Dribble', 0, obstacles)
+    const plan = !released && (intent.dir.x || intent.dir.z) && from.action !== 'Idle'
+      ? planTouch(time, time, next, intent, ball, from, set, animator.rateAt,
+        transition.after, transition.afterPhase, obstacles)
       : null
     // At rest the shoe must travel from Idle to the ball before marker zero can fire.
     const prepare = plan && from.cycles === 0 && animator.blending && !speed(runner) && !speed(ball) &&
@@ -182,7 +218,8 @@ export function createSimulation(rig: Object3D, clips: AnimationClip[], set: Mot
     feet.reset()
     launchEnd = 0
     touchline = 0
-    runner = start()
+    transition = initialTransition()
+    runner = initialRunner()
     ball = kickoff()
     owner = 'Free'
     time = 0
@@ -190,8 +227,8 @@ export function createSimulation(rig: Object3D, clips: AnimationClip[], set: Mot
     released = false
     obstacles.length = 0
     hits.length = 0
-    rig.position.setScalar(0)
-    rig.quaternion.identity()
+    rig.position.set(runner.x, 0, runner.z)
+    rig.rotation.set(0, Math.atan2(runner.facing.x, runner.facing.z), 0)
     animator.reset()
     supportReachable = feet.solve(animator.cursor)
     snapshot()
