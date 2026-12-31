@@ -4,7 +4,7 @@ import type { Intent } from './intent.ts'
 import type { ActionId, Contact, Foot, MotionSet, Surface } from './motion.ts'
 import { moveRunner, type Runner } from './movement.ts'
 import { predictRoll, solveRoll } from './prediction.ts'
-import { movementIntent } from './transitions.ts'
+import { isCutAction, movementIntent, type CutGuide } from './transitions.ts'
 
 export type Plan = {
   id: number, epoch: number, cycle: number, index: number, foot: Foot, surface: Surface,
@@ -17,11 +17,11 @@ type Marker = Hit & { action: ActionId, epoch: number, delay: number, runner: Ru
 type Rates = Record<ActionId, number> | ((action: ActionId, speed: number) => number)
 
 function upcoming(c: Cursor, set: MotionSet, rates: Rates, after: ActionId,
-  afterPhase: number, r: Runner, intent: Intent): [Marker, Marker] | null {
+  afterPhase: number, r: Runner, intent: Intent, cut?: CutGuide): [Marker, Marker] | null {
   let first: Marker | undefined
   // Two seconds covers both contacts even at the slowest gait. Never chase a stalled clock.
   for (let delay = 0; delay <= 2 * HZ; delay++) {
-    if (!set.clips[c.action].loop && c.cycles >= 1) {
+    if (!set.clips[c.action].loop && c.cycles >= 1 - 1e-5) {
       if (c.action === after) return null
       c = selectCursor(c, after, afterPhase)
     }
@@ -42,7 +42,10 @@ function upcoming(c: Cursor, set: MotionSet, rates: Rates, after: ActionId,
       first = marker
     }
     c = next
-    r = moveRunner(r, typeof rates === 'function' ? movementIntent(c.action, c.cycles, intent, set) : intent)
+    const lookIntent = cut && !isCutAction(c.action)
+      ? { dir: cut.exit, mode: intent.mode === 'sprint' ? 'normal' as const : intent.mode }
+      : intent
+    r = moveRunner(r, typeof rates === 'function' ? movementIntent(c.action, c.cycles, lookIntent, set, 'Controlled', cut) : intent)
   }
   return null
 }
@@ -101,15 +104,16 @@ function swing(marker: Marker, ball: Football): Point | undefined {
 /** Re-evaluate after movement and before advancing this tick's cursor or ball. */
 export function planTouch(id: number, tick: number, r: Runner, i: Intent, b: Football, c: Cursor,
   set: MotionSet, rates: Rates, after: ActionId, afterPhase: number,
-  obstacles: readonly Body[]): Plan | null {
-  const pair = upcoming(c, set, rates, after, afterPhase, r, i)
+  obstacles: readonly Body[], cut?: CutGuide): Plan | null {
+  const pair = upcoming(c, set, rates, after, afterPhase, r, i, cut)
   if (!pair) return null
   const [hit, next] = pair
   const ball = predictRoll(b, hit.delay, obstacles)
   if (!ball) return null
   if (!reachable(hit.runner, hit.touch, ball)) return null
   const target = receptionCenter(next.runner, next.touch, next.action)
-  const limit = hit.action === 'SprintStart' || hit.action === 'SprintDribble' ? speedLimits.sprint : speedLimits[i.mode]
+  const limit = hit.action === 'SprintStart' || hit.action === 'SprintDribble' ? speedLimits.sprint
+    : isCutAction(hit.action) ? speedLimits.normal : speedLimits[i.mode]
   if (!target || !solveRoll(ball, target, next.delay - hit.delay, limit, obstacles)) return null
   return {
     id, epoch: hit.epoch, cycle: hit.cycle, index: hit.index, foot: hit.touch.foot, surface: hit.touch.surface,

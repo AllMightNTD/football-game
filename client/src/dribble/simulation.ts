@@ -3,9 +3,9 @@ import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { BALL, HZ, SIDE, distance, origin, speed, stepBall, type Body, type Football, type Point } from '../../../shared/physics.ts'
 import { possessionAfter, resolveTouch, type Possession } from '../../../shared/dribble/contact.ts'
 import { planTouch, receptionCenter } from '../../../shared/dribble/planner.ts'
-import { solveRoll } from '../../../shared/dribble/prediction.ts'
+import { predictRoll, solveRoll } from '../../../shared/dribble/prediction.ts'
 import { moveRunner, type Runner } from '../../../shared/dribble/movement.ts'
-import { blendModeFor, chooseTransition, initialTransition, movementIntent, type Transition } from '../../../shared/dribble/transitions.ts'
+import { blendModeFor, canCut, chooseTransition, initialTransition, isCutAction, movementIntent, type Transition } from '../../../shared/dribble/transitions.ts'
 import type { Hit } from '../../../shared/dribble/events.ts'
 import type { Intent } from '../../../shared/dribble/intent.ts'
 import type { MotionSet } from '../../../shared/dribble/motion.ts'
@@ -124,9 +124,14 @@ export function createSimulation(rig: Object3D, clips: AnimationClip[], set: Mot
     if (intent.dir.z * touchline > .999) intent = { ...intent, dir: { x: 0, z: 0 } }
     else if (intent.dir.x || intent.dir.z) touchline = 0
     const { facing } = runner
-    const paced = movementIntent(animator.cursor.action, animator.cursor.cycles, intent, set, owner)
+    let desired = chooseTransition(animator.cursor, intent, runner, owner, set, transition)
+    const paced = movementIntent(desired.action, desired.action === animator.cursor.action ? animator.cursor.cycles : 0,
+      intent, set, owner, desired.cut)
     const next = moveRunner(runner, steer(paced))
-    let desired = chooseTransition(animator.cursor, intent, next, owner, set, transition)
+    // Re-check Idle threshold on post-movement speed.
+    if (!isCutAction(desired.action) && desired.action !== 'SprintStart') {
+      desired = chooseTransition(animator.cursor, intent, next, owner, set, transition)
+    }
     // Only enter SprintStart when the frame-12 push can actually reach the ball and solve the chase.
     if (desired.action === 'SprintStart' && animator.cursor.action !== 'SprintStart') {
       const probe = { action: 'SprintStart' as const, epoch: animator.cursor.epoch + 1, cycles: 0 }
@@ -139,11 +144,41 @@ export function createSimulation(rig: Object3D, clips: AnimationClip[], set: Mot
         }
       }
     }
+    // Only enter CutLeft/CutRight when the support foot matches, predicted shoe reaches the ball, and exit roll solves.
+    if (isCutAction(desired.action) && animator.cursor.action !== desired.action && desired.cut) {
+      const cutAction = desired.action
+      const cutMeta = set.clips[cutAction]
+      const plant = cutMeta.footLocks[0]!.foot
+      const touch = cutMeta.contacts[0]!
+      const contactDelay = Math.round(touch.phase * (cutMeta.endFrame - cutMeta.startFrame))
+      let projected = next
+      for (let d = 1; d < contactDelay; d++) {
+        projected = moveRunner(projected, { dir: desired.cut.entryFacing, mode: 'close' })
+      }
+      const bAt = predictRoll(ball, contactDelay, obstacles)
+      const f = projected.facing
+      const shoe: [number, number, number] = [
+        projected.x + f.x * touch.shoe[2] + f.z * touch.shoe[0],
+        touch.shoe[1],
+        projected.z + f.z * touch.shoe[2] - f.x * touch.shoe[0],
+      ]
+      const probe = { action: cutAction, epoch: animator.cursor.epoch + 1, cycles: 0 }
+      const ok = !!bAt && !released && canCut(desired.cut.side, plant, bAt, shoe)
+        && !!planTouch(time, time, next, intent, ball, probe, set, animator.rateAt,
+          desired.after, desired.afterPhase, obstacles, desired.cut)
+      if (!ok) {
+        desired = {
+          state: 'Dribble', action: 'Dribble', phase: animator.cursor.cycles % 1,
+          after: 'Dribble', afterPhase: 0, committed: false,
+        }
+      }
+    }
     transition = desired
     const id = transition.action
     if (animator.cursor.action !== id) {
-      let phase = id === 'SprintStart' || (id === 'SprintDribble' && animator.cursor.action === 'SprintStart')
-        || (id === 'Dribble' && (animator.cursor.action === 'SprintStart' || animator.cursor.action === 'SprintDribble'))
+      let phase = id === 'SprintStart' || isCutAction(id)
+        || (id === 'SprintDribble' && animator.cursor.action === 'SprintStart')
+        || (id === 'Dribble' && (animator.cursor.action === 'SprintStart' || animator.cursor.action === 'SprintDribble' || isCutAction(animator.cursor.action)))
         ? transition.phase
         : animator.entryPhase(id)
       // Turn over the inside support on launch. Keep the phase of a dribble still fading out.
@@ -158,9 +193,9 @@ export function createSimulation(rig: Object3D, clips: AnimationClip[], set: Mot
     // Require separation after losing a plan. The greatest measured straight
     // lead during a reception is 0.71 m, so a live roll cannot re-arm itself.
     if (distance(ball, runner) > .8) released = false
-    const plan = !released && (intent.dir.x || intent.dir.z) && from.action !== 'Idle'
+    const plan = !released && (intent.dir.x || intent.dir.z || isCutAction(from.action)) && from.action !== 'Idle'
       ? planTouch(time, time, next, intent, ball, from, set, animator.rateAt,
-        transition.after, transition.afterPhase, obstacles)
+        transition.after, transition.afterPhase, obstacles, transition.cut)
       : null
     // At rest the shoe must travel from Idle to the ball before marker zero can fire.
     const prepare = plan && from.cycles === 0 && animator.blending && !speed(runner) && !speed(ball) &&
