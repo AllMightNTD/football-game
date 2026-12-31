@@ -30,6 +30,33 @@ function leg(rig: Object3D, foot: Foot) {
   return { thigh: hip.distanceTo(knee), shin: knee.distanceTo(ankle), bend }
 }
 
+it('reports the solved plants across a stride boundary and an Idle landing', async () => {
+  const { scene, animations } = await model()
+  const sim = createSimulation(scene, animations, set)
+  const run = { mode: 'normal', dir: forward } as const
+  const stop = { mode: 'normal', dir: { x: 0, z: 0 } } as const
+  const plants = () => sides.map(foot => sim.isPlanted(foot))
+  let ticks = 0
+  while (sim.cursor.cycles < 8 / 44 && ticks < 30) {
+    sim.tick(run)
+    ticks++
+  }
+  expect(sim.cursor.cycles).toBeGreaterThanOrEqual(8 / 44)
+  expect(plants()).toEqual([true, false])
+  sim.tick(run)
+  expect(plants()).toEqual([false, false])
+
+  for (let i = ticks + 1; i < 31; i++) sim.tick(run)
+  for (let i = 0; i < 30 && sim.cursor.action !== 'Idle'; i++) sim.tick(stop)
+  expect(sim.cursor.action).toBe('Idle')
+  expect(shoe(scene, 'L').y).toBeGreaterThan(.005)
+  expect(plants()).toEqual([false, true])
+  for (let i = 0; i < 20; i++) sim.tick(stop)
+  expect(shoe(scene, 'L').y).toBeCloseTo(0, 4)
+  expect(plants()).toEqual([true, true])
+  sim.dispose()
+})
+
 it.each(['normal', 'close'] as const)('pins both soles through launch and steady %s strides', async mode => {
   const { scene, animations } = await model()
   const sim = createSimulation(scene, animations, set)

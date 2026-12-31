@@ -199,7 +199,7 @@ export function createSimulation(rig: Object3D, clips: AnimationClip[], set: Mot
   }
 
   return {
-    tick, render, reset, dispose: animator.dispose, view, hits, obstacles,
+    tick, render, reset, dispose: animator.dispose, view, hits, obstacles, isPlanted: feet.isPlanted,
     get ball() { return ball },
     get owner() { return owner },
     get runner() { return runner },

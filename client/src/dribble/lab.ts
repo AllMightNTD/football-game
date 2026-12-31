@@ -221,7 +221,7 @@ export async function showDribbleLab(root: HTMLElement): Promise<() => void> {
       camera.lookAt(x, .73, z)
       renderer.render(scene, camera)
       queue.submitted()
-      const mps = speed(sim.runner), { action, cycles } = sim.cursor
+      const mps = speed(sim.runner), { action } = sim.cursor
       if (lab.dataset.speed !== mps.toFixed(2)) {
         lab.dataset.speed = mps.toFixed(2)
         value.textContent = lab.dataset.speed.replace('.', ',')
@@ -235,11 +235,8 @@ export async function showDribbleLab(root: HTMLElement): Promise<() => void> {
       const hint = !sim.runner.x && !sim.runner.z ? `Giữ ${caption(layout.down!)} để rê thẳng`
         : sim.owner === 'Free' ? `Nhấn ${caption(layout.reset!)} để thử lại` : 'Luân phiên hai chân'
       if (tip.textContent !== hint) tip.textContent = hint
-      const phase = cycles % 1
       feet.forEach((label, i) => {
-        const down = set.clips[action].footLocks.some(l =>
-          l.foot === (i ? 'R' : 'L') && l.startPhase <= phase && phase < l.endPhase)
-        label.classList.toggle('active', down)
+        label.classList.toggle('active', sim.isPlanted(i ? 'R' : 'L'))
       })
     }
     let last: number | undefined, tick = 0

@@ -70,6 +70,10 @@ export function makeFeet(rig: Object3D, set: MotionSet) {
     return legs[foot].ankle.localToWorld(new Vector3(...set.offsets[foot][surface]))
   }
 
+  function isPlanted(foot: Foot) {
+    return legs[foot].weight === 1
+  }
+
   function restore() {
     if (!solved) return
     for (const foot of sides) {
@@ -119,7 +123,7 @@ export function makeFeet(rig: Object3D, set: MotionSet) {
     const { foot, surface } = goal
     const chain = legs[foot]
     const delta = new Vector3(...goal.point).sub(point(foot, surface))
-    if (chain.weight === 1 || !(delta.length() <= maxCorrection) || point(foot, 'sole').y + delta.y < -.005) return false
+    if (isPlanted(foot) || !(delta.length() <= maxCorrection) || point(foot, 'sole').y + delta.y < -.005) return false
     return place(chain, delta, false)
   }
 
@@ -132,7 +136,7 @@ export function makeFeet(rig: Object3D, set: MotionSet) {
   function swing(centre: Vector3, active?: Foot, adjustment?: Point) {
     for (const foot of sides) {
       const chain = legs[foot]
-      if (chain.weight === 1) continue
+      if (isPlanted(foot)) continue
       const delta = foot === active && adjustment ? new Vector3(adjustment.x, 0, adjustment.z) : new Vector3()
       const inside = point(foot, 'inside')
       const corner = chain.ankle.localToWorld(new Vector3(foot === 'L' ? .047 : -.047, .183, .045))
@@ -163,5 +167,5 @@ export function makeFeet(rig: Object3D, set: MotionSet) {
     return ankle.localToWorld(new Vector3(...set.offsets[foot][surface]))
   }
 
-  return { restore, solve, read, reset, sample, swing }
+  return { restore, solve, read, reset, sample, swing, isPlanted }
 }
