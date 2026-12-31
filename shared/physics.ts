@@ -1,9 +1,10 @@
 import { CURL, POWER } from './tuning.ts'
-/** Metres in the XZ plane. Red attacks right, positive Z is down on screen. */
-export const pitch = { length: 40, width: 20, goalWidth: 5.6, goalHeight: 2.25, post: .09, depth: 1.55 }
+/** Metres in the XZ plane. Red attacks right (+X), positive Z is down on screen. */
+export const pitch = { length: 56, width: 30, goalWidth: 6.4, goalHeight: 2.38, post: .09, depth: 1.7 }
+export const AREA_RADIUS = 8
 export const HZ = 60
 export const DT = 1 / HZ
-export const MAX_KICK_SPEED = 31
+export const MAX_KICK_SPEED = 33.5
 export const BALL = .215, PLAYER = .43
 export const END = pitch.length / 2, SIDE = pitch.width / 2, MOUTH = pitch.goalWidth / 2
 export const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v))

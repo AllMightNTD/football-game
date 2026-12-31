@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { distance, origin, stepBall, type Football } from '../shared/physics.ts'
+import { END, MOUTH, SIDE, distance, origin, stepBall, type Football } from '../shared/physics.ts'
 import { predictBall, predictRoll, solveRoll } from '../shared/dribble/prediction.ts'
 import type { ClipMeta, Contact, MotionSet } from '../shared/dribble/motion.ts'
 import { planTouch, receptionCenter } from '../shared/dribble/planner.ts'
@@ -35,14 +35,14 @@ describe('ball prediction', () => {
   })
 
   it('rejects crossings even near the endpoint and never fits a post rebound', () => {
-    expect(solveRoll({ ...origin(), z: 10 }, { x: 0, z: 10.22 }, 10, 8)).toBeNull()
-    expect(solveRoll({ ...origin(), x: 20 }, { x: 20.22, z: 0 }, 10, 8)).toBeNull()
-    expect(solveRoll({ ...origin(), x: 19, z: 2.8 }, { x: 19.7, z: 2.8 }, 20, 8)).toBeNull()
+    expect(solveRoll({ ...origin(), z: SIDE }, { x: 0, z: SIDE+.22 }, 10, 8)).toBeNull()
+    expect(solveRoll({ ...origin(), x: END }, { x: END+.22, z: 0 }, 10, 8)).toBeNull()
+    expect(solveRoll({ ...origin(), x: END-1, z: MOUTH }, { x: END-.3, z: MOUTH }, 20, 8)).toBeNull()
     expect(solveRoll({ ...origin(), x: -1 }, { x: 1.5, z: 0 }, 30, 8, [obstacle])).toBeNull()
   })
 
   it('rejects a powered approach that would already have bounced back off the post', () => {
-    const b = { ...origin(), x: 19.1, z: 2.8, vx: 40, powered: true }
+    const b = { ...origin(), x: END-.9, z: MOUTH, vx: 40, powered: true }
     expect(predictBall(b, 1, []).vx).toBeLessThan(0)
     expect(predictRoll(b, 1, [])).toBeNull()
   })

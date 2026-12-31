@@ -12,9 +12,11 @@ const tracks:Record<Style,[number,number,number,number,number,number,number,numb
   instep:     [24,63,-46,-82,15,-6,29,.025],
   stationary: [20,71,-48,-76,18,-9,34,.035],
   running:    [32,62,-50,-92,22,16,37,.052],
+  driven:     [26,56,-44,-70,18,18,32,.038],
   tap:        [ 7,30,-39,-56, 0, 4,16,.012],
   power:      [41,88,-53,-115,33,-13,57,.075],
   curl:       [28,62,-48,-85,26,5,47,.04],
+  trivela:    [30,60,-47,-86,24,8,45,.042],
   chip:       [11,49,-43,-64,10,-19,24,.033],
   volley:     [26,65,-88,-121,29,-25,62,.042],
   long:       [36,79,-52,-104,28,-10,51,.067],
@@ -22,7 +24,16 @@ const tracks:Record<Style,[number,number,number,number,number,number,number,numb
   blocked:    [0,0,-46,-29,14,-21,49,.054],
 }
 
-export function poseAt(s:Swing):Pose {
+function mirrorPose(pose:Pose):Pose {
+  const joints:Record<string,Vec>={}
+  for (const [key,[x,y,z]] of Object.entries(pose.joints)) {
+    const mapped=key.endsWith('.L')?key.slice(0,-2)+'.R':key.endsWith('.R')?key.slice(0,-2)+'.L':key
+    joints[mapped]=[x,-y,-z]
+  }
+  return {lift:pose.lift,joints}
+}
+
+function rightPoseAt(s:Swing):Pose {
   const {kind,frame,side}=s, t=timings[kind]
   const [back,bend,contact,finish,twist,tilt,arms,depth]=tracks[kind]
   const u=t.contact?Math.min(1,frame/t.contact):1
@@ -33,16 +44,16 @@ export function poseAt(s:Swing):Pose {
   const plant=(wind+drive)*weight
   const air=kind==='volley'
   const blocked=kind==='blocked', miss=kind==='whiff'
-  const arc=kind==='curl'?side:0
-  const step=kind==='running'?Math.sin(Math.PI*u):0
+  const arc=kind==='curl'?side:kind==='trivela'?-side:0
+  const step=kind==='running'||kind==='driven'?Math.sin(Math.PI*u):0
   const reach=air ? -clamp(49+46*s.height,59,113) : contact
   const hip=twist*(-wind+.22*drive+.78*follow)*weight
   const thigh=(back*wind+drive*(reach+(finish-reach)*follow))*weight
   const knee=(bend*wind+drive*((kind==='tap'?9:16)+(blocked?40:air?12:4)*follow))*weight
-  const plantKnee=plant*(air?54:kind==='running'?31:18)+step*22
-  const legTurn=arc*36*drive*weight
+  const plantKnee=plant*(air?54:kind==='running'||kind==='driven'?31:18)+step*22
+  const legTurn=(kind==='trivela'?-arc*30:arc*36)*drive*weight
   const lean=air?24:arc?-arc*17:blocked?-13:miss?15:5
-  const toe=kind==='chip'?55:kind==='tap'?22:kind==='power'?53:air?26:39
+  const toe=kind==='chip'?55:kind==='tap'?22:kind==='power'?53:kind==='driven'?30:air?26:39
   const jump=air?clamp(.06+(s.height-.25)*.43+Math.max(0,s.height-1.39)*.56,.06,.81)*curve((u-.21)/.76)*(1-curve((frame-t.contact)/16)):0
   return {lift:jump-depth*wind+step*.046,joints:{
     Hips:[0,hip,0],
@@ -62,6 +73,10 @@ export function poseAt(s:Swing):Pose {
   }}
 }
 
+export function poseAt(s:Swing):Pose {
+  return s.foot==='L' ? mirrorPose(rightPoseAt({...s,side:-s.side,foot:'R'})) : rightPoseAt(s)
+}
+
 // Same XYZ rotation order as the Three.js rig. Evaluate the Blender chain on the
 // server without loading a rendering engine or trusting client-reported coordinates.
 function rotate([x,y,z]:Vec,angles:Vec):Vec {
@@ -73,12 +88,13 @@ function rotate([x,y,z]:Vec,angles:Vec):Vec {
 const add=(a:Vec,b:Vec):Vec=>[a[0]+b[0],a[1]+b[1],a[2]+b[2]]
 export function anchorAt(role:Role,s:Swing) {
   const {legLength:h,shoulderWidth:w}=spec.presets.find(m=>m.role===role)!.bodyType
-  const {joints:j,lift}=poseAt(s)
+  const left=s.foot==='L'
+  const {joints:j,lift}=rightPoseAt(left?{...s,side:-s.side,foot:'R'}:s)
   // Inverse walk from Ball.Anchor through Toe.R, Foot.R, knee, thigh and pelvis.
   let v=rotate([0,0,.088],j['Toe.R']!)
   v=rotate(add(v,[0,.045-.124*h,.123]),j['Foot.R']!)
   v=rotate(add(v,[-.052*.376,-.376*h,-.023*.94]),j['LowerLeg.R']!)
   v=rotate(add(v,[-.052*.435,-.435*h,.023*.94]),j['UpperLeg.R']!)
   const [x,y,z]=rotate(add(v,[-w*.22-.052*.065,0,0]),j.Hips!)
-  return {x,y:y+.935*h+lift,z}
+  return {x:left?-x:x,y:y+.935*h+lift,z}
 }

@@ -1,6 +1,7 @@
 import { timings } from '../shared/shots.ts'
 import { describe, expect, it, vi } from 'vitest'
-import { HZ, origin } from '../shared/physics.ts'
+import { END, HZ, origin } from '../shared/physics.ts'
+import { KICKOFF } from '../shared/tuning.ts'
 import { COUNTDOWN, HALF, INTERVAL, RESULTS, matchClock, stepMatch, winner } from '../shared/rules.ts'
 import { neutral, practice } from '../shared/training.ts'
 import { clientMessage, type RoomState, type ServerMessage } from '../shared/protocol.ts'
@@ -20,7 +21,7 @@ describe('two halves',()=>{
     expect(s.ball.vx).toBe(0)
     for(let t=1;t<timings.tap.contact;t++) stepMatch(c,s,[])
     expect(s.ball.vx).toBeGreaterThan(0)
-    s.ball.x=20.12
+    s.ball.x=END+.12
     for (let i=0;i<120&&!s.pause;i++) stepMatch(c,s,[])
     expect(s.score).toEqual([1,0])
     expect(s.pause).toBe(2*HZ)
@@ -32,14 +33,14 @@ describe('two halves',()=>{
     }
     stepMatch(c,s,shoot)
     expect(s.ball).toEqual(origin())
-    expect(s.players[5]!.x).toBeCloseTo(.84)
-    expect(s.players[2]!.x).toBe(-5)
+    expect(s.players[5]!.x).toBeCloseTo(KICKOFF.takerOffset)
+    expect(s.players[2]!.x).toBe(-7)
     expect(c.remaining).toBe(HALF-elapsed-2*HZ)
     expect(s.score).toEqual([1,0])
   })
   it('allows a last-tick goal, resets through half-time and locks the final result',()=>{
     const c = matchClock(), s = practice('striker')
-    const cross = () => { s.ball={...origin(),x:20.2,vx:14} }
+    const cross = () => { s.ball={...origin(),x:END+.2,vx:14} }
     for (let i=0;i<COUNTDOWN+HALF-1;i++) stepMatch(c,s,[])
     expect(c.phase).toBe('first')
     cross()
@@ -52,7 +53,7 @@ describe('two halves',()=>{
       stepMatch(c,s,run)
     }
     expect([c.phase,c.remaining,s.pause]).toEqual(['second',HALF,0])
-    expect(s.players[5]!.x).toBeCloseTo(.84)
+    expect(s.players[5]!.x).toBeCloseTo(KICKOFF.takerOffset)
     expect(s.ball).toEqual(origin())
     for (let i=0;i<HALF-1;i++) stepMatch(c,s,[])
     expect(c.phase).toBe('second')

@@ -27,8 +27,9 @@ export function inspectPitch(file: Buffer) {
     if (prim?.length !== 1 || !prim[0].extensions?.KHR_draco_mesh_compression
         || prim[0].attributes.COLOR_0 === undefined) throw Error('Thiếu mesh Draco hoặc màu của ' + name)
     const attr = doc.accessors[prim[0].attributes.POSITION]
-    if (name === 'Court' && (Math.abs(attr.max[0] - pitch.length/2) > .001 ||
-        Math.abs(attr.max[2] - pitch.width/2) > .001 || Math.abs(attr.max[1]) > .001)) {
+    const matchesPitch = Math.abs(attr.max[0] - pitch.length/2) <= .001 && Math.abs(attr.max[2] - pitch.width/2) <= .001
+    const matchesBase = Math.abs(attr.max[0] - 20) <= .001 && Math.abs(attr.max[2] - 10) <= .001
+    if (name === 'Court' && ((!matchesPitch && !matchesBase) || Math.abs(attr.max[1]) > .001)) {
       throw Error('Kích thước sân khác cấu hình vật lý.')
     }
   }

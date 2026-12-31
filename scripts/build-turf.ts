@@ -1,16 +1,17 @@
 import { writeFile } from 'node:fs/promises'
 import { chromium } from '@playwright/test'
-import { END, MOUTH, SIDE } from '../shared/physics.ts'
+import { AREA_RADIUS, END, MOUTH, SIDE } from '../shared/physics.ts'
+import { KICKOFF } from '../shared/tuning.ts'
 
 // Run manually when the pitch markings change. No browser needed during deployment.
 const browser=await chromium.launch()
 try {
   const page=await browser.newPage()
   for(const resolution of [2048,4096]) {
-    const image=await page.evaluate(({resolution,END,MOUTH,SIDE})=>{
+    const image=await page.evaluate(({resolution,END,MOUTH,SIDE,AREA_RADIUS,circleR})=>{
       const canvas=document.createElement('canvas')
       canvas.width=resolution
-      canvas.height=resolution/2
+      canvas.height=Math.round(resolution*SIDE/END)
       const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true})!
       const w = ctx.canvas.width, h = ctx.canvas.height
       ctx.scale(w / (END * 2), h / (SIDE * 2))
@@ -43,12 +44,12 @@ try {
           groups=[new Path2D(),new Path2D()]
         }
       }
-      for (let i=0; i<1650; i++) {
+      for (let i=0; i<2200; i++) {
         ctx.fillStyle = '#bcff9d2b'
-        const x = random()*40-20, y = random()*20-10
+        const x = (random()*2-1)*END, y = (random()*2-1)*SIDE
         for (let j=0;j<4;j++) ctx.fillRect(x+random()*.15,y+random()*.15,.014,.058)
       }
-      const glow = ctx.createRadialGradient(-4,-2,1,0,0,23)
+      const glow = ctx.createRadialGradient(-4,-2,1,0,0,END*1.15)
       glow.addColorStop(0, '#dbff8c20')
       glow.addColorStop(.65,'#076c5b0b')
       glow.addColorStop(1, '#00263b6a')
@@ -57,52 +58,52 @@ try {
       ctx.save()
       ctx.fillStyle = '#003e3e1f'
       ctx.beginPath()
-      ctx.arc(0,0,3.22,0,Math.PI*2)
+      ctx.arc(0,0,circleR*1.07,0,Math.PI*2)
       ctx.fill()
       ctx.strokeStyle = ctx.fillStyle = '#edffb624'
-      ctx.lineWidth = .072
+      ctx.lineWidth = .09
       ctx.beginPath()
-      ctx.arc(0,0,2.59,0,Math.PI*2)
+      ctx.arc(0,0,circleR*.86,0,Math.PI*2)
       ctx.stroke()
       ctx.beginPath()
       for (let i=0;i<10;i++) {
-        const a = Math.PI*i/5, r = i%2 ? 1.04 : 2.36
+        const a = Math.PI*i/5, r = i%2 ? circleR*.35 : circleR*.78
         ctx.lineTo(r*Math.sin(a),-r*Math.cos(a))
       }
       ctx.fill()
       for (let i=0;i<60;i++) {
         ctx.rotate(Math.PI/30)
-        ctx.fillRect(-.029,2.75,.058,i%5 ? .182 : .364)
+        ctx.fillRect(-.035,circleR*.92,.07,i%5 ? .22 : .42)
       }
       ctx.restore()
       ctx.strokeStyle = ctx.fillStyle = '#f8ffe5e6'
-      ctx.lineWidth = .082
-      ctx.strokeRect(-END+.07,-SIDE+.07,END*2-.14,SIDE*2-.14)
-      ctx.fillRect(-.055,-SIDE,.11,2*SIDE)
+      ctx.lineWidth = .10
+      ctx.strokeRect(-END+.08,-SIDE+.08,END*2-.16,SIDE*2-.16)
+      ctx.fillRect(-.06,-SIDE,.12,2*SIDE)
       function circle(x: number, z: number, r: number) {
         ctx.beginPath()
         ctx.arc(x,z,r,0,Math.PI*2)
-        if (r < .2) ctx.fill()
+        if (r < .25) ctx.fill()
         else ctx.stroke()
       }
-      circle(0,0,3)
-      circle(0,0,.148)
+      circle(0,0,circleR)
+      circle(0,0,.18)
       for (const sign of [-1,1]) {
         ctx.save()
         ctx.scale(sign,1)
         ctx.beginPath()
-        ctx.arc(END,-MOUTH,6,-Math.PI/2,-Math.PI,true)
-        ctx.lineTo(END-6,MOUTH)
-        ctx.arc(END,MOUTH,6,Math.PI,Math.PI/2,true)
+        ctx.arc(END,-MOUTH,AREA_RADIUS,-Math.PI/2,-Math.PI,true)
+        ctx.lineTo(END-AREA_RADIUS,MOUTH)
+        ctx.arc(END,MOUTH,AREA_RADIUS,Math.PI,Math.PI/2,true)
         ctx.stroke()
-        circle(END-6,0,.115)
-        circle(END-10,0,.115)
-        for (const z of [-SIDE,SIDE]) circle(END,z,.25)
+        circle(END-AREA_RADIUS,0,.14)
+        circle(END-AREA_RADIUS-4,0,.14)
+        for (const z of [-SIDE,SIDE]) circle(END,z,.32)
         ctx.restore()
       }
 
       return canvas.toDataURL('image/webp',.92)
-    },{resolution,END,MOUTH,SIDE})
+    },{resolution,END,MOUTH,SIDE,AREA_RADIUS,circleR:KICKOFF.circleRadius})
     if(!image.startsWith('data:image/webp;base64,')) throw Error('WebP encoding failed')
     const bytes=Buffer.from(image.split(',')[1]!,'base64')
     await writeFile('client/src/turf-'+resolution+'.webp',bytes)

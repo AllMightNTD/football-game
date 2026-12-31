@@ -1,7 +1,7 @@
 import { Bone, Euler, Quaternion, type Object3D } from 'three'
 import { HZ, clamp } from '../../shared/physics.ts'
 import { poseAt, type Pose, type Vec } from '../../shared/shotPose.ts'
-import { SHOT, timings } from '../../shared/shots.ts'
+import { SHOT, timings, type Style } from '../../shared/shots.ts'
 import { POWER_BAR } from '../../shared/tuning.ts'
 import type { Player } from '../../shared/training.ts'
 
@@ -55,9 +55,9 @@ export function poseLayer(body:Object3D) {
           for (const i of [0,1,2] as const) angles[i]=from[i]+(angles[i]-from[i])*u
         }
       }
-    } else if (POWER_BAR.enabled && p.barState==='charging' && p.charge>=POWER_BAR.tapSeconds) {
+    } else if (POWER_BAR.enabled && p.barState==='charging' && p.charge>=POWER_BAR.tapSeconds && p.barKind && p.barKind in timings) {
       // Windup prep extends smoothly while holding shoot and holds at peak backswing without looping.
-      const kind=p.barKind ?? 'instep'
+      const kind=p.barKind as Style
       const span=Math.max(.1,POWER_BAR.maxWindupHoldSeconds-POWER_BAR.tapSeconds)
       const hold=clamp((p.charge-POWER_BAR.tapSeconds)/span,0,1)
       const peakFrame=Math.max(1,timings[kind].contact*.56)

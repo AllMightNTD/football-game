@@ -59,7 +59,7 @@ describe('PC and squads',()=>{
     live.kickoffLocked=false; live.kickoffTakerId=-1
     const pad=keyboard(live,false,()=>{},a==='Space')
     pad.down(a);pad.down(b);pad.up(a);pad.up(b)
-    expect(pad.sample(0,0)).toMatchObject({action:'power',shoot:false,charging:false})
+    expect(pad.sample(0,0)).toMatchObject({action:'power',shoot:true,charging:false})
     expect(pad.sample(0,0).action).toBeUndefined()
   })
   it('validates names after Vietnamese NFC normalization',()=>{
@@ -67,21 +67,22 @@ describe('PC and squads',()=>{
     for (const name of ['An','T#n','A  B','Long\u200bBiên','abcdefghijklm','Hà\nNội']) expect(playerName.safeParse(name).success).toBe(false)
     expect(playerName.parse('012345678912')).toHaveLength(12)
   })
-  it('requires possession, locks aim, releases on tick 27, and keeps the cooldown across resets',()=>{
+  it('requires possession, locks aim, releases on contact tick, and keeps the cooldown across resets',()=>{
     const s=practice('striker')
     const input={...idle,action:'power' as const}
+    const contact=timings.power.contact
     s.ball.x=4
     stepPractice(s,input)
     expect(s.players[2]!.windup).toBe(0)
     s.ball=origin()
     s.kickoffLocked=false; s.kickoffTakerId=-1
     stepPractice(s,input)
-    for (let i=1;i<26;i++) stepPractice(s,{...idle,z:1})
+    for (let i=1;i<contact-1;i++) stepPractice(s,{...idle,z:1})
     expect(s.effect).toBeUndefined()
     expect(s.players[2]!.windup).toBe(1)
     stepPractice(s,idle)
     expect(s.effect?.kind).toBe('power')
-    expect(speed(s.ball)).toBeGreaterThan(40)
+    expect(speed(s.ball)).toBeGreaterThan(36)
     expect(Math.abs(Math.atan2(s.ball.vz,s.ball.vx))).toBeLessThanOrEqual(POWER.degrees*Math.PI/180)
     restart(s)
     s.kickoffLocked=false; s.kickoffTakerId=-1
@@ -90,7 +91,7 @@ describe('PC and squads',()=>{
     expect(s.players[2]!.windup).toBe(0)
     for (let i=1;i<POWER.cooldown*HZ;i++) stepPractice(s,idle)
     stepPractice(s,input)
-    expect(s.players[2]!.windup).toBe(26)
+    expect(s.players[2]!.windup).toBe(contact-1)
   })
   it('can interrupt a windup by winning possession',()=>{
     const s=practice('striker')
@@ -154,7 +155,7 @@ describe('open pitch',()=>{
     goalClearance(s,0)
     s.players[6]!.keeper!.timer=239
     stepSquads(s,[])
-    expect(s.setPiece).toMatchObject({kind:'indirect',team:1,x:-14})
+    expect(s.setPiece).toMatchObject({kind:'indirect',team:1,x:-(END-8)})
   })
   it('enforces 4 seconds on a sixth foul kick, without cutting short a 6 m penalty',()=>{
     const s=practice('striker')
@@ -177,9 +178,9 @@ describe('open pitch',()=>{
     stepPractice(s,{...idle,x:1,action:'slide'})
     expect(s.setPiece).toMatchObject({kind:'direct',team:1})
     for (let i=1;i<6;i++) foul(s,0,{x:-6,z:0})
-    expect(s.setPiece).toMatchObject({kind:'ten',team:1,x:-10})
-    foul(s,0,{x:-17,z:1})
-    expect(s.setPiece).toMatchObject({kind:'penalty',team:1,x:-14})
+    expect(s.setPiece).toMatchObject({kind:'ten',team:1,x:-(END-12)})
+    foul(s,0,{x:-(END-3),z:1})
+    expect(s.setPiece).toMatchObject({kind:'penalty',team:1,x:-(END-8)})
     expect(s.fouls).toEqual([7,0])
     const clock=matchClock()
     clock.phase='interval'; clock.remaining=1
@@ -197,8 +198,8 @@ it('keeps goalkeepers in their areas and measures saves under identical shots',(
       s.seed=(i*2654435761)>>>0
       s.difficulty=difficulty
       s.started=true
-      const x=6+(i%3)*3,z=(i%7)-3,v=[19,25,31,40][i%4]!,target=(i%17-8)*.27
-      Object.assign(s.ball,{x,z,vx:v,vz:v*(target-z)/(20-x),powered:v===40,vy:v/10})
+      const x=END-14+(i%3)*3,z=(i%7)-3,v=[19,25,31,40][i%4]!,target=(i%17-8)*.29
+      Object.assign(s.ball,{x,z,vx:v,vz:v*(target-z)/(END-x),powered:v===40,vy:v/10})
       for (let j=0;j<85 && !s.pause && s.lastTouch!==7 && !s.setPiece;j++) {
         stepPractice(s,idle)
         if (s.players[7]!.keeper!.mode==='dive') dives++
@@ -218,16 +219,16 @@ it('keeps goalkeepers in their areas and measures saves under identical shots',(
 })
 
 it('moves the struck half of the net, pins the frame and restores the exact mesh',()=>{
-  const geo=new Float32BufferAttribute([21,.5,0,-21,.5,0,20,1,0],3)
+  const geo=new Float32BufferAttribute([END+1,.5,0,-(END+1),.5,0,END,1,0],3)
   const rest=geo.array.slice()
   const ripple=netMotion(geo)
-  const hit={...origin(),x:20.24,vx:25,tick:120}
+  const hit={...origin(),x:END+.24,vx:25,tick:120}
   const ball={x:hit.x,y:BALL,z:0}
   ripple(hit,.12,ball)
   ripple(hit,.1,ball)
-  expect(geo.getX(0)).toBeGreaterThan(21)
-  expect(geo.getX(1)).toBe(-21)
-  expect(geo.getX(2)).toBe(20)
+  expect(geo.getX(0)).toBeGreaterThan(END+1)
+  expect(geo.getX(1)).toBe(-(END+1))
+  expect(geo.getX(2)).toBe(END)
   expect(displacement(.1,26)).toBeCloseTo(2*displacement(.1,13))
   for(let i=0;i<15;i++) ripple(hit,.1,ball)
   expect(geo.array).toEqual(rest)

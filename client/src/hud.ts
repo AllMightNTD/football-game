@@ -77,3 +77,20 @@ export function barSweetSound() {
   osc.connect(gain).connect(context.destination)
   osc.start(at); osc.stop(at+.15)
 }
+
+export function kickSound(power:number,kind:string) {
+  if (!context || context.state!=='running') return
+  const at=context.currentTime, osc=context.createOscillator(), gain=context.createGain()
+  const heavy=kind==='power'||kind==='driven', soft=kind==='chip'||kind==='tap'
+  osc.type=heavy?'triangle':'sine'
+  const start=heavy?155:soft?340:kind==='curl'||kind==='trivela'?260:210
+  const end=heavy?34:soft?110:64
+  const dur=heavy?.17:soft?.08:.12
+  osc.frequency.setValueAtTime(start, at)
+  osc.frequency.exponentialRampToValueAtTime(end, at+dur)
+  const vol=Math.min(.16, (heavy?.13:soft?.05:.08) * Math.max(.5, power/28))
+  gain.gain.setValueAtTime(vol, at)
+  gain.gain.exponentialRampToValueAtTime(.0001, at+dur)
+  osc.connect(gain).connect(context.destination)
+  osc.start(at); osc.stop(at+dur+.01)
+}

@@ -1,4 +1,6 @@
 export type Quality='auto'|'fast'|'high'
+export type CameraPreference='tele'|'close'
+export type BarPosition='overhead'|'hud'
 export const names={
   left:'Sang trái',up:'Đi lên',down:'Đi xuống',right:'Sang phải',fast:'Tăng tốc',
   shoot:'Sút / áp sát',pass:'Chuyền',power:'Sút mạnh',curl:'Cứa lòng',chip:'Lốp bóng',
@@ -8,7 +10,7 @@ export const names={
 }
 export type Action=keyof typeof names
 export type Layout=Partial<Record<Action,string>>
-export type Preferences={quality:Quality;stats:boolean;powerBar:boolean;assist:boolean;curlTrail:boolean;classic:Layout;wasd:Layout}
+export type Preferences={quality:Quality;camera:CameraPreference;barPosition:BarPosition;stats:boolean;powerBar:boolean;timedFinishing:boolean;assist:boolean;curlTrail:boolean;classic:Layout;wasd:Layout}
 export function defaults(wasd:boolean):Layout {
   return wasd ? {
     left:'KeyA',up:'KeyW',down:'KeyS',right:'KeyD',fast:'ShiftLeft',shoot:'Space',
@@ -43,7 +45,11 @@ function restore(wasd:boolean,saved?:Layout) {
 export function preferences(saved?:Partial<Preferences>):Preferences {
   return {
     quality:saved?.quality==='fast'||saved?.quality==='high'?saved.quality:'auto',
-    stats:saved?.stats===true,powerBar:saved?.powerBar!==false,assist:saved?.assist!==false,curlTrail:saved?.curlTrail!==false,classic:restore(false,saved?.classic),wasd:restore(true,saved?.wasd),
+    camera:saved?.camera==='close'?'close':'tele',
+    barPosition:saved?.barPosition==='hud'?'hud':'overhead',
+    stats:saved?.stats===true,powerBar:saved?.powerBar!==false,timedFinishing:saved?.timedFinishing===true,
+    assist:saved?.assist!==false,curlTrail:saved?.curlTrail!==false,
+    classic:restore(false,saved?.classic),wasd:restore(true,saved?.wasd),
   }
 }
 

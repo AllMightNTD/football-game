@@ -3,9 +3,9 @@ import { Recorder } from './recording.ts'
 import { saveMatch } from './archive.ts'
 import { openLibrary } from './library.ts'
 import { meter } from './meter.ts'
-import { keyEditor,type Quality } from './preferences.ts'
+import { keyEditor,type BarPosition,type CameraPreference,type Quality } from './preferences.ts'
 import { options, skillHud } from './skillHud.ts'
-import { barSweetSound, barTickSound, enableEffects } from './hud.ts'
+import { barSweetSound, barTickSound, enableEffects, kickSound } from './hud.ts'
 import { cancelPowerBar } from '../../shared/shots.ts'
 import { skills, type Skill } from '../../shared/skills.ts'
 import { calls } from '../../shared/futsal.ts'
@@ -77,11 +77,18 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
         <div class="settings"><label for="quality">Đồ họa 3D</label>
           <select id="quality"><option value="auto">Tự động</option><option value="fast">Ưu tiên FPS</option><option value="high">Sắc nét</option></select>
         </div>
+        <div class="settings"><label for="camera-mode">Camera</label>
+          <select id="camera-mode"><option value="tele">Tele Broadcast (FCO)</option><option value="close">Cận cảnh</option></select>
+        </div>
+        <div class="settings"><label for="bar-position">Vị trí thanh lực</label>
+          <select id="bar-position"><option value="overhead">Trên đầu cầu thủ</option><option value="hud">Góc HUD (kiểu FCO)</option></select>
+        </div>
         <div class="settings"><label for="level">Thủ môn AI</label><select id="level"><option value="easy">Dễ</option><option value="normal">Vừa</option><option value="hard">Khó</option></select></div>
         <div class="settings"><label for="special-choice">Kỹ năng</label><select id="special-choice">${options}</select></div>
         </div>
         <div class="perf-choice"><small id="special-hint"></small>
-          <label><input type="checkbox" id="power-bar-toggle"> Thanh lực FC Online</label>
+          <label><input type="checkbox" id="power-bar-toggle"> Thanh lực 4 vạch</label>
+          <label><input type="checkbox" id="timed-finishing-toggle"> Timed Finishing</label>
           <label title="${lan ? 'Trận 3v3 dùng mức hỗ trợ của máy chủ' : ''}"><input type="checkbox" id="assist-toggle"> Hỗ trợ chuyền &amp; sút</label>
           <label><input type="checkbox" id="curl-trail-toggle"> Vệt bóng xoáy</label>
           <label><input type="checkbox" id="show-performance"> Hiệu năng · F3</label></div>
@@ -124,6 +131,8 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
   try {
     const [profile,settings]=await Promise.all([readProfile(),readGameOptions()])
     POWER_BAR.enabled = settings.powerBar
+    POWER_BAR.position = settings.barPosition
+    POWER_BAR.timedFinishing = settings.timedFinishing
     ASSIST.enabled = lan ? true : settings.assist
     CURL.trail = settings.curlTrail
     const state = lan?.state ?? practice(profile.role,true)
@@ -151,6 +160,7 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
     level.onchange=()=>state.difficulty=level.value as Difficulty
     const view = await pitchView(get('#world'),get('#markers'),state,settings.quality)
     if (signal?.aborted) { view.dispose(); return }
+    view.setCameraMode(settings.camera)
     const game = get('#game')
     const updatePeriod = lan && periods(game,lan)
     let wasd = await wasdSetting()
@@ -202,6 +212,20 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
       view.setPreset(settings.quality)
       void saveOptions()
     }
+    const cameraSelect=get<HTMLSelectElement>('#camera-mode')
+    cameraSelect.value=settings.camera
+    cameraSelect.onchange=()=>{
+      settings.camera=cameraSelect.value as CameraPreference
+      view.setCameraMode(settings.camera)
+      void saveOptions()
+    }
+    const barPosSelect=get<HTMLSelectElement>('#bar-position')
+    barPosSelect.value=settings.barPosition
+    barPosSelect.onchange=()=>{
+      settings.barPosition=barPosSelect.value as BarPosition
+      POWER_BAR.position=settings.barPosition
+      void saveOptions()
+    }
     const showStats=get<HTMLInputElement>('#show-performance')
     const powerBarToggle=get<HTMLInputElement>('#power-bar-toggle')
     powerBarToggle.checked=settings.powerBar
@@ -209,6 +233,13 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
       settings.powerBar=powerBarToggle.checked
       POWER_BAR.enabled=settings.powerBar
       cancelPowerBar(state.players[state.selected]!,false)
+      void saveOptions()
+    }
+    const timedToggle=get<HTMLInputElement>('#timed-finishing-toggle')
+    timedToggle.checked=settings.timedFinishing
+    timedToggle.onchange=()=>{
+      settings.timedFinishing=timedToggle.checked
+      POWER_BAR.timedFinishing=settings.timedFinishing
       void saveOptions()
     }
     const assistToggle=get<HTMLInputElement>('#assist-toggle')
@@ -293,13 +324,13 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
       releaseStick()
       for (const b of root.querySelectorAll('.held')) b.classList.remove('held')
     }
-    let lastBarTick = 0, lastSweetPlayed = -1
+    let lastBarTick = 0, lastSweetPlayed = -1, lastEffectTick = -1
     const abilities=skillHud(root,state,profile.audio)
     const skill=get('#skills'), skillName=get('#skills strong'), powerStatus=get('#skills span'), bar=get('#skills i')
     const call=get('#call'), foulCount=get('#match-line b')
     let hudDirty=false
     function draw(dt: number) {
-      view.render(dt,close,lan?.room,false,controls.aim(x,z))
+      view.render(dt,close,lan?.room,false,controls.aim(x,z),controls.passAction()??'pass')
       updateHud()
     }
     function updateHud() {
@@ -352,6 +383,10 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
       if (current.dataset.barState!==p.barState) current.dataset.barState=p.barState
       const bz=p.barZone??''
       if (current.dataset.barZone!==bz) current.dataset.barZone=bz
+      if (state.effect && state.effect.tick !== lastEffectTick) {
+        lastEffectTick = state.effect.tick
+        if (profile.audio) kickSound(state.effect.power, state.effect.kind)
+      }
       if (POWER_BAR.enabled) {
         if (p.barState==='charging' && p.charge>=POWER_BAR.tapSeconds) {
           const now=performance.now()

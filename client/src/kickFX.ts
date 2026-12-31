@@ -1,6 +1,6 @@
-import { CURL } from '../../shared/tuning.ts'
+import { isPassBarKind } from '../../shared/shots.ts'
+import { CURL, POWER_BAR } from '../../shared/tuning.ts'
 import { BALL, HZ, clamp, speed } from '../../shared/physics.ts'
-import { POWER_BAR } from '../../shared/tuning.ts'
 import type { Practice } from '../../shared/training.ts'
 
 type Screen = { x:number; y:number }
@@ -57,13 +57,13 @@ export function kickFX(ctx: CanvasRenderingContext2D) {
   }
   function charge(s: Practice, project: Project, scale: number) {
     const p = s.players[s.selected]!
-    if (s.pause || !s.charge || (POWER_BAR.enabled && (p.barState!=='charging' || p.charge<POWER_BAR.tapSeconds))) return
+    if (s.pause || !s.charge || (POWER_BAR.enabled && (p.barState!=='charging' || p.charge<POWER_BAR.showThreshold || isPassBarKind(p.barKind)))) return
     const v = POWER_BAR.enabled ? p.barValue : s.charge/1.3
     const at = project(p.x,0,p.z)
     const target = project(p.x+p.facing.x,.02,p.z+p.facing.z)
     const a = Math.atan2(target.y-at.y,target.x-at.x)
     const radius = scale*.63
-    const color = p.windup ? '#ed80ff' : POWER_BAR.enabled ? (p.barZone==='sweet' ? '#fff066' : p.barZone==='high' ? '#ff473a' : '#f08030') : v > .87 ? '#ff6c23' : '#ffda23'
+    const color = p.windup ? '#ed80ff' : POWER_BAR.enabled ? (v > .84 ? '#ff473a' : v > .62 ? '#ffba32' : '#4be668') : v > .87 ? '#ff6c23' : '#ffda23'
     ctx.save()
     ctx.translate(at.x,at.y)
     ctx.scale(1,.56)
@@ -115,7 +115,7 @@ export function kickFX(ctx: CanvasRenderingContext2D) {
     const elapsed = (s.ticks-e.tick)/HZ
     if (elapsed < 0 || elapsed > 1.55 || speed(b)<6) return
     const power = e.kind==='power'
-    const shot = power || e.kind==='shot' || e.kind==='chip' || e.kind==='curl'
+    const shot = power || e.kind==='shot' || e.kind==='chip' || e.kind==='curl' || e.kind==='trivela' || e.kind==='driven'
     const origin = project(e.x,BALL+(e.y??0),e.z), ball = project(b.x,BALL+(b.y ?? 0),b.z)
     const r = Math.max(4,Math.abs(project(b.x+BALL,BALL+(b.y ?? 0),b.z).x-ball.x))
     const cool = e.team===1, color = power?'#7517ff':cool?'#245aff':'#ff4116', heat = power?'#ff58da':cool?'#49faff':'#ffd326'
@@ -142,7 +142,7 @@ export function kickFX(ctx: CanvasRenderingContext2D) {
       burst(origin,angle,scale*(power?.44:.52)*strength,elapsed/.38,color,heat)
       ctx.restore()
     }
-    if ((e.kind==='curl' && !CURL.trail) || length < r*1.05) return
+    if (((e.kind==='curl'||e.kind==='trivela') && !CURL.trail) || length < r*1.05) return
     ctx.save()
     ctx.translate(ball.x,ball.y)
     ctx.rotate(angle)

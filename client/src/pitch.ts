@@ -2,9 +2,9 @@ import { loadModel } from './modelCache.ts'
 import type { Quality } from './preferences.ts'
 import { poseLayer } from './poseLayer.ts'
 import { anchorAt } from '../../shared/shotPose.ts'
-import { timings } from '../../shared/shots.ts'
+import { isPassBarKind, timings } from '../../shared/shots.ts'
 import { ASSIST, POWER_BAR } from '../../shared/tuning.ts'
-import { CAMERA, chaseAxis, damping, traceBall } from './camera.ts'
+import { CAMERA, chaseAxis, damping, traceBall, type CameraMode } from './camera.ts'
 import { skillFX } from './skillFX.ts'
 import { netMotion } from './net.ts'
 import {
@@ -16,7 +16,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { type CharacterCatalog, type ClipName } from '../../shared/character.ts'
 import { BALL, END, HZ, SIDE, clamp, speed, type Point } from '../../shared/physics.ts'
-import { passPreview, type Practice } from '../../shared/training.ts'
+import { passPreview, type Pass, type Practice } from '../../shared/training.ts'
 import type { RoomState } from '../../shared/protocol.ts'
 import { kickFX } from './kickFX.ts'
 import { slidePose } from './rig.ts'
@@ -46,8 +46,8 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
   const queue=renderQueue(context)
   renderer.info.autoReset=false
   const scene = new Scene()
-  const wide = new OrthographicCamera(-1,1,1,-1,.1,160)
-  const follow = new PerspectiveCamera(CAMERA.fov,1,.15,125)
+  const wide = new OrthographicCamera(-1,1,1,-1,.1,220)
+  const follow = new PerspectiveCamera(CAMERA.fov,1,.15,190)
   const sun = new DirectionalLight(0xffecd4,2.05)
   sun.position.set(-10,19,8)
   scene.add(sun, new HemisphereLight(0xfffbef,0xb5ceeb,1.58))
@@ -77,7 +77,12 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
   // colour and depth buffers even while the camera is moving.
   const cache = new WebGLRenderTarget(1,1)
   let cached = false, cachedView = '', still=0
-  let focus = 1, zoom = 1, flight = 0
+  let focus = 1, zoom = 1, flight = 0, powerFocus = 0, shake = 0, lastShotTick = -1
+  let camMode: CameraMode = 'tele'
+  function setCameraMode(mode: CameraMode) {
+    camMode = mode
+    cached = false
+  }
   function magnify(direction: number) {
     zoom = clamp(zoom * Math.exp(Math.sign(direction)*.105),CAMERA.zoomMin,CAMERA.zoomMax)
   }
@@ -220,14 +225,16 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
     if (state.impact && state.pause) ripple(state.impact,Math.max(0,2-state.pause/HZ),ball.position)
     cached=false
   }
-  function render(dt: number, close: boolean, room?: {players:Pick<RoomState['players'][number],'slot'|'name'|'online'>[]},followBall=false,passAim?:Point) {
+  function render(dt: number, close: boolean, room?: {players:Pick<RoomState['players'][number],'slot'|'name'|'online'>[]},followBall=false,passAim?:Point,previewKind:Pass='pass') {
     renderer.info.reset()
     if (width !== canvas.clientWidth || height !== canvas.clientHeight) resize()
     const p = state.players[state.selected]!
     const b = state.ball
     const aspect = width/height
     const portrait = aspect < .96
-    const angle = MathUtils.degToRad(close ? CAMERA.pitch : CAMERA.widePitch)
+    const cam = CAMERA.presets[camMode]
+    if (follow.fov !== cam.fov) follow.fov = cam.fov
+    const angle = MathUtils.degToRad(close ? cam.pitch : CAMERA.widePitch)
     const sine = Math.sin(angle)
     const camera = close ? follow : wide
     // A long strike temporarily follows the ball. Off-ball LAN players keep their own view.
@@ -237,30 +244,38 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
     const chase = followBall || !!state.pause || (!!ownShot && speed(b)>10)
     const ease = damping(CAMERA.framing,dt)
     flight += (Number(chase)-flight)*ease
-    const scale = zoom*(1+CAMERA.sprintZoom*Math.min(1,speed(p)/8)+CAMERA.shotZoom*flight)
+    const powering = close && ((p.barState === 'charging' && p.barKind === 'power') || (p.swing?.kind === 'power' && p.windup > 0))
+    powerFocus += (Number(powering) - powerFocus) * damping(8.5, dt)
+    if (kick && kick.tick !== lastShotTick) {
+      lastShotTick = kick.tick
+      if (!reduceMotion.matches && (kick.kind === 'power' || kick.power > 34)) shake = 1
+    }
+    if (shake > 0) shake = Math.max(0, shake - dt * 4.5)
+    const scale = zoom*(1+cam.sprintZoom*Math.min(1,speed(p)/8)+cam.shotZoom*flight+CAMERA.powerZoom*powerFocus)
     focus += (scale-focus)*ease
-    const baseline=2*CAMERA.distance*Math.tan(MathUtils.degToRad(CAMERA.fov/2))
-    const span = close ? Math.max(8.4,baseline*aspect)*focus
-      : portrait ? 17.5 : Math.max(46.5, 21.2*aspect)
+    const baseline=2*cam.distance*Math.tan(MathUtils.degToRad(cam.fov/2))
+    const span = close ? Math.max(10.5,baseline*aspect)*focus
+      : portrait ? 24 : Math.max(63, 29*aspect)
     const half = span/2
     const heightHalf = half/aspect
-    const radius = close ? Math.max(.7,half*.45) : 0
-    positionX=chaseAxis(positionX,p.x,b.x,b.vx,p.vx,close ? END-1 : Math.max(0,END+2.15-half),radius,flight,dt)
-    positionZ=chaseAxis(positionZ,p.z,b.z,b.vz,p.vz,close ? SIDE-1.12 : Math.max(0,SIDE+1.7-heightHalf/sine),radius,flight,dt)
+    const radius = close ? Math.max(.9,half*.42) : 0
+    positionX=chaseAxis(positionX,p.x,b.x,b.vx,p.vx,close ? END-2 : Math.max(0,END+2.5-half),radius,flight,dt)
+    positionZ=chaseAxis(positionZ,p.z,b.z,b.vz,p.vz,close ? SIDE-1.5 : Math.max(0,SIDE+2-heightHalf/sine),radius,flight,dt,close ? cam.zFollow : 1)
+    const jitter = shake > 0 ? Math.sin(state.ticks * 2.1) * shake * .18 : 0
     if (close) {
       const range = heightHalf / Math.tan(MathUtils.degToRad(follow.fov/2))
       const y = .74+Math.min(.68,airborne*.27)*flight
       // Put the selected player's feet near mid-screen, clear of the lower HUD.
       const centerZ=positionZ+CAMERA.foreground*Math.min(1,focus)
       follow.aspect = aspect
-      follow.position.set(positionX,y+range*sine,centerZ+range*Math.cos(angle))
+      follow.position.set(positionX+jitter,y+range*sine+jitter*.5,centerZ+range*Math.cos(angle))
       follow.lookAt(positionX,y,centerZ)
     } else {
       wide.left = -half
       wide.right = half
       wide.top = heightHalf
       wide.bottom = -heightHalf
-      wide.position.set(positionX,64*sine,positionZ+64*Math.cos(angle))
+      wide.position.set(positionX,78*sine,positionZ+78*Math.cos(angle))
       wide.lookAt(positionX,0,positionZ)
     }
     camera.updateProjectionMatrix()
@@ -343,7 +358,7 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
     }
     const receiver=kick?.receiver
     const active=ASSIST.enabled && ASSIST.marker && receiver && kick.team===p.team && state.ticks<=receiver.until ? receiver : undefined
-    const preview=!active && passAim ? passPreview(state,state.selected,passAim,!room) : undefined
+    const preview=!active && passAim ? passPreview(state,state.selected,passAim,!room,previewKind) : undefined
     const target=active ?? preview
     if (target) {
       const mate=state.players[target.slot]!
@@ -356,6 +371,18 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
       const k=active?1.22:1.16
       ctx.beginPath()
       ctx.ellipse(at.x,at.y,r*k,r*sine*k,0,0,2*Math.PI)
+      ctx.stroke()
+      ctx.restore()
+    }
+    if (state.pressMate!==undefined && state.players[state.pressMate]) {
+      const mate=state.players[state.pressMate]!
+      const at=project(mate.x,.02,mate.z)
+      ctx.save()
+      ctx.strokeStyle='#7cd8ff'
+      ctx.lineWidth=2
+      ctx.setLineDash([5,4])
+      ctx.beginPath()
+      ctx.ellipse(at.x,at.y,r*1.12,r*sine*1.12,0,0,2*Math.PI)
       ctx.stroke()
       ctx.restore()
     }
@@ -376,46 +403,59 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
     ctx.lineTo(head.x,head.y)
     ctx.fill()
     if (POWER_BAR.enabled) {
-      const charging = p.barState === 'charging' && p.charge >= POWER_BAR.tapSeconds && !!p.barKind
+      const charging = p.barState === 'charging' && p.charge >= POWER_BAR.showThreshold && !!p.barKind
       const showingFeedback = !charging && p.barFeedback > 0 && !!p.barKind
       if (charging || showingFeedback) {
-        const profile = POWER_BAR.profiles[p.barKind!]
         const g = clamp(charging ? p.barValue : p.barReleasedValue, 0, 1)
-        const sweetStart = clamp(profile.center - profile.halfWidth, 0, 1)
-        const sweetEnd = clamp(profile.center + profile.halfWidth, 0, 1)
-        const inSweet = g >= sweetStart && g <= sweetEnd
-        const blink = showingFeedback && p.barZone === 'sweet' && Math.floor(p.barFeedback / 3) % 2 === 0
-        const bw = 76, bh = 10, bx = head.x - bw / 2, by = head.y - 28
-        ctx.fillStyle = blink ? '#fff59d' : '#061727'
+        const grade = p.timedGrade
+        const isPass = isPassBarKind(p.barKind) || p.barKind === 'keeperThrow' || p.barKind === 'keeperPunt'
+        const blink = showingFeedback && (grade === 'green' || (!grade && !isPass && p.barZone === 'sweet')) && Math.floor(p.barFeedback / 3) % 2 === 0
+        const hudMode = POWER_BAR.position === 'hud'
+        const anchor = state.heldBy >= 0 && state.players[state.heldBy]!.team === p.team
+          ? project(state.players[state.heldBy]!.x, close ? 2.02 : 2.27, state.players[state.heldBy]!.z)
+          : head
+        const bw = hudMode ? 128 : 80, bh = hudMode ? 12 : 10
+        const bx = hudMode ? 18 : anchor.x - bw / 2
+        const by = hudMode ? height - 74 : anchor.y - 28
+        ctx.fillStyle = grade === 'green' ? '#4eff8a' : grade === 'red' ? '#ff4444' : blink ? '#e8ff9c' : '#061727'
         ctx.beginPath()
         ctx.roundRect(bx - 2, by - 2, bw + 4, bh + 4, 4)
         ctx.fill()
-        // Red low (underhit), yellow optimal (sweet spot), red high (overhit).
-        const s1 = bw * sweetStart, s2 = bw * sweetEnd
-        ctx.fillStyle = '#d9483b'
-        ctx.fillRect(bx, by, s1, bh)
-        ctx.fillStyle = inSweet || blink ? '#fff066' : '#f7c932'
-        ctx.fillRect(bx + s1, by, s2 - s1, bh)
-        ctx.fillStyle = '#b4232c'
-        ctx.fillRect(bx + s2, by, bw - s2, bh)
-        // Sweet-spot tick marks.
-        ctx.fillStyle = '#061727aa'
-        ctx.fillRect(bx + s1 - .5, by, 1, bh)
-        ctx.fillRect(bx + s2 - .5, by, 1, bh)
-        // Moving needle / locked indicator.
+        // FCO 4-bar track background + smooth fill (cyan-green for pass/cross, green-gold-red for shots).
+        ctx.fillStyle = '#0c2438'
+        ctx.fillRect(bx, by, bw, bh)
+        const grad = ctx.createLinearGradient(bx, 0, bx + bw, 0)
+        if (isPass) {
+          grad.addColorStop(0, '#3be0c9')
+          grad.addColorStop(.55, '#52ea8a')
+          grad.addColorStop(.82, '#f7d136')
+          grad.addColorStop(1, '#ff8636')
+        } else {
+          grad.addColorStop(0, '#3ce66e')
+          grad.addColorStop(.52, '#f7d136')
+          grad.addColorStop(.78, '#ff8d29')
+          grad.addColorStop(1, '#e62e36')
+        }
+        ctx.fillStyle = grade === 'green' ? '#52ff88' : grade === 'red' ? '#ff4242' : grad
+        ctx.fillRect(bx, by, bw * g, bh)
+        // Three segment ticks dividing the gauge into 4 FCO power bars.
+        ctx.fillStyle = '#061727dd'
+        for (const div of [.25, .5, .75]) ctx.fillRect(bx + bw * div - .6, by, 1.2, bh)
+        // Leading edge cap.
         const nx = bx + bw * g
-        ctx.fillStyle = inSweet ? '#ffffff' : '#ffe9b0'
-        ctx.strokeStyle = inSweet ? '#ffb300' : '#061727'
-        ctx.lineWidth = 1.4
-        ctx.beginPath()
-        ctx.roundRect(nx - 2, by - 3, 4, bh + 6, 2)
-        ctx.fill()
-        ctx.stroke()
-        if (showingFeedback && p.barZone === 'sweet') {
+        ctx.fillStyle = '#ffffff'
+        ctx.fillRect(nx - 1.5, by - 2, 3, bh + 4)
+        const lx = bx + bw / 2
+        if (showingFeedback && (grade === 'green' || grade === 'red')) {
           ctx.font = '800 10px "Be Vietnam Pro", sans-serif'
           ctx.textAlign = 'center'
-          ctx.fillStyle = blink ? '#ffffff' : '#ffef6b'
-          ctx.fillText('CHUẨN!', head.x, by - 6)
+          ctx.fillStyle = grade === 'green' ? '#6dff9b' : '#ff6b6b'
+          ctx.fillText(grade === 'green' ? 'GREEN!' : 'TRỄ!', lx, by - 6)
+        } else if (showingFeedback && !isPass && p.barZone === 'high') {
+          ctx.font = '800 10px "Be Vietnam Pro", sans-serif'
+          ctx.textAlign = 'center'
+          ctx.fillStyle = '#ff7b6b'
+          ctx.fillText('QUÁ LỰC', lx, by - 6)
         }
       }
     } else if (state.charge) {
@@ -500,7 +540,7 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
     renderer.dispose()
     renderer.forceContextLoss()
   }
-  return { render, resetEffects, models, dispose, magnify, adapt, setPreset, canRender:queue.ready,
+  return { render, resetEffects, models, dispose, magnify, adapt, setPreset, setCameraMode, canRender:queue.ready,
     memory:renderer.info.memory,
     get percent(){return Math.round(quality*100)},
     get calls(){return renderer.info.render.calls} }

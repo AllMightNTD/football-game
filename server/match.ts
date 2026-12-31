@@ -21,8 +21,9 @@ class Channel {
     // Server authority: capture the lane at receipt, never from a client roster.
     const aim=packet.aim??{x:packet.dx,z:packet.dz}
     const p=s.players[slot]!
+    const passGauge=p.barState==='charging' && p.barValue>0 ? p.barValue : undefined
     const passPlan=packet.pass && !s.kickoffLocked && !s.setPiece && !p.recovery && !p.swing && inReach(p,s.ball)
-      ? planPass(s,slot,passKind(packet.action),aim) : undefined
+      ? planPass(s,slot,passKind(packet.action),aim,false,passGauge) : undefined
     const stamp=packet.shoot||packet.pass||packet.action==='power'
       ? {seq:packet.seq,tick:packet.tick,received:s.ticks,seed:s.seed,aim} : undefined
     this.queue.push({...packet,passPlan,stamp})
@@ -54,7 +55,7 @@ class Channel {
       this.held = {
         x: frame.dx, z: frame.dz, sprint: frame.sprint, charging: frame.charging,
         change: false, shoot: false, pass: false,
-        shield: frame.shield, press: frame.press,
+        shield: frame.shield, press: frame.press, callPress: frame.callPress,
       }
       const heldTicks=this.chargeStart===undefined?undefined:frame.tick-this.chargeStart
       this.chargeStart=frame.charging?(this.chargeStart??frame.tick):undefined

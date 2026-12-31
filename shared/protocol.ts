@@ -16,6 +16,7 @@ const input = z.strictObject({
   dx: axis, dz: axis, sprint: z.boolean(), charging: z.boolean(), shoot: z.boolean(), pass: z.boolean(),
   aim:z.strictObject({x:axis,z:axis}).optional(),
   action: z.enum(techniques).optional(), shield: z.boolean().optional(), press: z.boolean().optional(),
+  callPress: z.boolean().optional(),
 })
 export type InputFrame = z.infer<typeof input>
 export interface Snapshot {

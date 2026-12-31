@@ -1,6 +1,7 @@
 import { describe,expect,it } from 'vitest'
 import { keyboard } from '../client/src/controls.ts'
 import { defaults,preferences } from '../client/src/preferences.ts'
+import { KICKOFF } from '../shared/tuning.ts'
 import { ArrivalClock } from '../client/src/timing.ts'
 import { LanSession } from '../client/src/sync.ts'
 import { Match } from '../server/match.ts'
@@ -92,7 +93,7 @@ describe('LAN performance',()=>{
     for(let i=0;i<8;i++) lan.command({...neutral(),x:1})
     lan.sample(.02,50)
     expect(lan.state.ball.x).toBeGreaterThan(0)
-    expect(lan.state.ball.x-lan.state.players[2]!.x).toBeCloseTo(.84)
+    expect(lan.state.ball.x-lan.state.players[2]!.x).toBeCloseTo(KICKOFF.takerOffset)
     expect(a.state.ball.x).toBe(0)
     lan.receive(snapshot(6),50)
     lan.sample(.02,125)
@@ -107,15 +108,19 @@ describe('PC bindings',()=>{
     expect(bad.wasd).toEqual(defaults(true))
     expect(bad.assist).toBe(true)
     expect(bad.curlTrail).toBe(true)
-    const toggled=preferences({assist:false,curlTrail:false})
+    const toggled=preferences({assist:false,curlTrail:false,camera:'close',timedFinishing:true})
     expect(toggled.assist).toBe(false)
     expect(toggled.curlTrail).toBe(false)
+    expect(toggled.camera).toBe('close')
+    expect(toggled.timedFinishing).toBe(true)
     const good=preferences({classic:{shoot:'KeyK',power:'KeyJ',left:'Digit4'}})
+    expect(good.camera).toBe('tele')
+    expect(good.timedFinishing).toBe(false)
     const pad=keyboard(practice('striker'),false,()=>{},false,good.classic)
     expect(pad.help().detail).toContain('K + J')
     expect(pad.codes.has('KeyD')).toBe(false)
     pad.down('Digit4');pad.down('KeyJ');pad.down('KeyK');pad.up('KeyK')
-    expect(pad.sample(0,0)).toMatchObject({action:'power',shoot:false,x:-1})
+    expect(pad.sample(0,0)).toMatchObject({action:'power',shoot:true,x:-1})
     expect(good.wasd.shoot).toBe('Space')
   })
 })
