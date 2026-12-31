@@ -1,16 +1,22 @@
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { AnimationMixer, Box3, LoopOnce, SkinnedMesh, Vector3, type Bone } from 'three'
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
-import { beforeAll, expect, it } from 'vitest'
-import { buildDribble } from '../scripts/build-dribble.ts'
+import { beforeAll, expect, it, vi } from 'vitest'
+import { buildDribble, readDribblePair } from '../scripts/build-dribble.ts'
 import { loadSpec } from '../server/blender/characters.ts'
 import { parseMotion, type ActionId, type Foot, type MotionSet, type Surface } from '../shared/dribble/motion.ts'
 
 let glb: GLTF, meta: MotionSet
 const bones = new Map<string, Bone>()
 const feet = ['L', 'R'] as const
+
+// Interrupt publication at a deterministic filesystem boundary, after real replacements.
+vi.mock('node:fs/promises', async importOriginal => {
+  const fs = await importOriginal<typeof import('node:fs/promises')>()
+  return { ...fs, rename: vi.fn(fs.rename) }
+})
 
 beforeAll(async () => {
   const out = await mkdtemp(join(tmpdir(), 'phui-dribble-'))
@@ -60,6 +66,46 @@ it('retains the previous player when the matching metadata path cannot be replac
     expect(await readFile(join(out, 'player.blend'), 'utf8')).toBe('old source')
     expect((await stat(join(out, 'motion.json'))).isDirectory()).toBe(true)
   } finally {
+    await rm(out, { recursive: true, force: true })
+  }
+}, 130000)
+
+it('excludes readers during replacement and readers and writers after failed recovery', async () => {
+  const out = await mkdtemp(join(tmpdir(), 'phui-dribble-recovery-'))
+  const lock = join(out, '.publish.lock')
+  const glbPath = join(out, 'player.glb')
+  const jsonPath = join(out, 'motion.json')
+  const fs = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
+  let blocked = false
+  try {
+    await writeFile(glbPath, 'old GLB')
+    await writeFile(join(out, 'player.blend'), 'old source')
+    await writeFile(jsonPath, 'old motion')
+    vi.mocked(rename).mockImplementation(async (from, to) => {
+      if (to !== jsonPath) return fs.rename(from, to)
+      // GLB has already changed and motion.json is still old. Make rollback fail
+      // by changing the GLB destination into a directory.
+      try { await readDribblePair(out) } catch (e) { blocked = (e as NodeJS.ErrnoException).code === 'EEXIST' }
+      await fs.rename(glbPath, join(out, 'new.glb'))
+      await mkdir(glbPath)
+      throw new Error('motion.json unavailable')
+    })
+    await expect(buildDribble(out)).rejects.toThrow(lock)
+    expect(blocked).toBe(true)
+    vi.mocked(rename).mockReset()
+    expect(await readFile(join(lock, 'player.glb'), 'utf8')).toBe('old GLB')
+    expect(await readFile(join(lock, 'player.blend'), 'utf8')).toBe('old source')
+    await expect(readDribblePair(out)).rejects.toMatchObject({ code: 'EEXIST' })
+    await expect(buildDribble(out)).rejects.toMatchObject({ code: 'EEXIST' })
+    expect(await readFile(join(lock, 'player.glb'), 'utf8')).toBe('old GLB')
+    await rm(glbPath, { recursive: true })
+    await fs.rename(join(lock, 'player.glb'), glbPath)
+    await rm(lock, { recursive: true })
+    const pair = await readDribblePair(out)
+    expect(pair.glb.toString()).toBe('old GLB')
+    expect(pair.motion.toString()).toBe('old motion')
+  } finally {
+    vi.mocked(rename).mockReset()
     await rm(out, { recursive: true, force: true })
   }
 }, 130000)

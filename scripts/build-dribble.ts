@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { copyFile, mkdir, mkdtemp, readFile, rename, rm, stat } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readFile, rename, rm, rmdir, stat } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { AnimationMixer, Box3, LoopOnce, SkinnedMesh, Vector3, type Bone } from 'three'
@@ -56,23 +56,54 @@ async function validate(stage: string, height: number) {
   }
 }
 
+// Atomic mkdir excludes other readers and publishers across processes.
+// EEXIST is intentional. A stale lock may hold the only recoverable generation.
+async function acquire(out: string) {
+  const lock = join(out, '.publish.lock')
+  await mkdir(lock)
+  return lock
+}
+
+/** Load once and serve both dev URLs from this same snapshot. */
+export async function readDribblePair(out: string) {
+  const lock = await acquire(out)
+  try {
+    const glb = await readFile(join(out, 'player.glb'))
+    const motion = await readFile(join(out, 'motion.json'))
+    return { glb, motion }
+  } finally {
+    await rmdir(lock)
+  }
+}
+
 async function publish(stage: string, out: string) {
-  // A later replacement can fail on Windows, e.g. if an editor holds a file.
+  const lock = await acquire(out)
   const changes: { dest: string, backup?: string }[] = []
+  let recovered = true
   try {
     for (const name of ['player.blend', 'player.glb', 'motion.json']) {
       const dest = join(out, name)
-      const backup = existsSync(dest) ? join(stage, name + '.previous') : undefined
+      const backup = existsSync(dest) ? join(lock, name) : undefined
       if (backup) await copyFile(dest, backup)
       await rename(join(stage, name), dest)
       changes.push({ dest, backup })
     }
   } catch (error) {
-    for (const { dest, backup } of changes.reverse()) {
-      if (backup) await rename(backup, dest)
-      else await rm(dest)
+    const failures = []
+    for (const { dest, backup } of changes) {
+      try {
+        if (backup) await copyFile(backup, dest)
+        else await rm(dest)
+      } catch (failure) { failures.push(failure) }
+    }
+    if (failures.length) {
+      recovered = false
+      throw new AggregateError([error, ...failures],
+        `Khôi phục thủ công từ ${lock} vào ${out}. Chỉ xóa thư mục khóa sau khi khôi phục xong.`)
     }
     throw error
+  } finally {
+    if (recovered) await rm(lock, { recursive: true })
   }
 }
 
