@@ -90,27 +90,34 @@ export function assistShot(s:Practice,p:Player,a:Swing,local:boolean) {
   const weight=curved?cfg.curl:cfg.shot*(a.kind==='power'?ASSIST.powerFactor:1)
   const sign=p.team?-1:1, dx=sign*END-p.x
   const d=Math.hypot(dx,p.z)
-  if(!weight || a.aim.x*sign<=0 || d>ASSIST.shotRange ||
-     degrees(unit(dx,-p.z),{x:sign,z:0})>ASSIST.goalAngle) return
+  if(!weight || a.aim.x*sign<=0) return
   const edge=MOUTH-pitch.goalWidth*ASSIST.margin
-  const keeper=s.players[p.team?6:7]!
-  const bias=draw({seed:s.seed})
-  const occupied=Math.abs(keeper.z)>ASSIST.keeperOffset
-  const rawZ=p.z+dx*a.aim.z/a.aim.x
-  let side=Math.sign(rawZ) || (bias<.5?-1:1)
-  if(occupied && side===Math.sign(keeper.z) && bias<ASSIST.oppositeChance[s.difficulty]) side=-side
-  const z=curved?clamp(rawZ,-edge,edge):side*edge
-  const ideal=unit(dx,z-p.z)
-  if(Math.abs(z)>edge || degrees(a.aim,ideal)>ASSIST.cancelAngle) return
-  if(!curved) {
-    const blended=mix(a.aim,ideal,weight)
-    const safeZ=clamp(p.z+dx*blended.z/blended.x,-edge,edge)
-    a.aim=p.facing=unit(dx,safeZ-p.z)
+  if(a.kind==='curl') {
+    // Forward selects the centre; forward diagonals select screen-up/down for either team.
+    const z=Math.sign(a.aim.z)*edge
+    a.assist={x:sign*END,z,weight}
+    a.aim=p.facing=unit(dx,z-p.z)
+  } else {
+    if(d>ASSIST.shotRange || degrees(unit(dx,-p.z),{x:sign,z:0})>ASSIST.goalAngle) return
+    const keeper=s.players[p.team?6:7]!
+    const bias=draw({seed:s.seed})
+    const occupied=Math.abs(keeper.z)>ASSIST.keeperOffset
+    const rawZ=p.z+dx*a.aim.z/a.aim.x
+    let side=Math.sign(rawZ) || (bias<.5?-1:1)
+    if(occupied && side===Math.sign(keeper.z) && bias<ASSIST.oppositeChance[s.difficulty]) side=-side
+    const z=curved?clamp(rawZ,-edge,edge):side*edge
+    const ideal=unit(dx,z-p.z)
+    if(Math.abs(z)>edge || degrees(a.aim,ideal)>ASSIST.cancelAngle) return
+    if(!curved) {
+      const blended=mix(a.aim,ideal,weight)
+      const safeZ=clamp(p.z+dx*blended.z/blended.x,-edge,edge)
+      a.aim=p.facing=unit(dx,safeZ-p.z)
+    }
+    a.assist={x:sign*END,z,weight}
   }
-  a.assist={x:sign*END,z,weight}
   // At the chosen horizontal speed, shift the first landing toward the goal.
-  // Driven low shots stay flat on the turf; curl adjusts depth without altering aim axis.
-  if(a.lockedLift!==undefined && a.lockedPower && a.kind!=='driven') {
+  // Driven low shots stay flat on the turf.
+  if(d<=ASSIST.shotRange && a.lockedLift!==undefined && a.lockedPower && a.kind!=='driven') {
     const base=a.kind==='curl'?4.1+(a.gauge??0)*1.3:a.kind==='trivela'?3.2+(a.gauge??0)*1.1:
       a.kind==='power'?3.4+(a.gauge??0)*1.2:.9+(a.gauge??0)*1.75
     const flight=Math.abs(dx/a.aim.x)/a.lockedPower

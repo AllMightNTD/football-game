@@ -177,7 +177,7 @@ export function keyboard(state: Practice, lan: boolean, reset: () => void, wasd:
     const defense=[list[0]!,list[1]!,[shot,'Áp sát'],[shield,'Rà kèm (Jockey)'],
       [lob,'Gọi đồng đội'],lan || state.bots ? [label('tackle'),'Tắc bóng'] : [change,'Đổi người'],list[6]!]
     const more=[
-      [curl+' + '+shot,'Cứa lòng (FCO)'],[lob+' + '+shot,'Sút lốp (Chip)'],
+      [curl+' + '+shot,'Cứa lòng: hướng tấn công nhắm giữa, chéo lên/xuống chọn góc'],[lob+' + '+shot,'Sút lốp (Chip)'],
       [shot+' + '+shot,'Sút sệt căng (Driven)'],[shield+' + '+shot,'Sút má ngoài (Trivela)'],
       [shot+' + '+label('power'),'PowerShot (giữ nạp lực)'],[shot+' nhanh','Chạm nhanh / Volley'],
       [pass+' / '+through+' / '+loft,'Giữ để nạp thanh lực 4 vạch (chọn gần/xa)'],

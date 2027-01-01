@@ -121,11 +121,11 @@ export function advanceSwing(s:Practice,i:number) {
   if (volley) a.height=y
   const anchor=anchorAt(p.role,a)
   const point=contactPoint(p,anchor)
-  const {power,direction,lift,spin}=trajectory(s,a,anchor)
   if (!a.fixed) {
     b.x=clamp(point.x,-END,END)
     b.z=clamp(point.z,-SIDE+BALL,SIDE-BALL)
   }
+  const {power,direction,lift,spin}=trajectory(s,a,anchor)
   Object.assign(b,{vx:direction.x*power,vz:direction.z*power,vy:lift,y:volley?y:0,spin,powered:power>33.5})
   if (spin) b.curveRange=Math.abs((p.team?-END:END)-b.x)
   else delete b.curveRange

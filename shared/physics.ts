@@ -121,6 +121,28 @@ export function stepBall(ball: Football, players: readonly (Body & {windup?:numb
   }
 }
 
+/** Plan one unobstructed curl at contact. Rotating the launch rotates the entire ground track. */
+export function curlLaunchAim(from:Point,target:Point,power:number,lift:number,spin:number):Point {
+  const dx=target.x+Math.sign(target.x)*BALL-from.x, dz=target.z-from.z
+  const range=Math.hypot(dx,dz)
+  const sim:Football={x:0,z:0,vx:power,vz:0,y:0,vy:lift,spin,curveRange:Math.abs(target.x-from.x)}
+  let x=0,z=0,radius=0
+  for(let tick=0;tick<3*HZ && speed(sim)>0;tick++) {
+    // Recenter each step to measure free flight without the reference path hitting a post.
+    sim.x=sim.z=0
+    stepBall(sim)
+    const next=Math.hypot(x+sim.x,z+sim.z)
+    if(next<=radius) break
+    const fraction=Math.min(1,(range-radius)/(next-radius))
+    x+=sim.x*fraction
+    z+=sim.z*fraction
+    if(next>=range) break
+    radius=next
+  }
+  const angle=Math.atan2(dz,dx)-Math.atan2(z,x)
+  return {x:Math.cos(angle),z:Math.sin(angle)}
+}
+
 /** Carry the fractional tick between frames, without tying gameplay speed to rendering FPS. */
 export function fixedClock(tick: () => void) {
   let remainder = 0
