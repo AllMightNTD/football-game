@@ -27,7 +27,7 @@ export function applyKitMaterial(
 
   const resolveColor = (mat: MeshStandardMaterial) => {
     if (mat.name === shirtName) return shirtColor
-    if (!isKeeper && (mat.name === 'ink' || mat.name === 'shorts' || mat.name === 'navy')) return shortsColor
+    if (!isKeeper && (mat.name === 'shorts' || mat.name === 'navy')) return shortsColor
     return mat.color
   }
 

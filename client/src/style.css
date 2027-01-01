@@ -243,6 +243,7 @@ svg { width: 18px; height: 18px; flex: none; }
 .secondary:hover:not(:disabled) { border-color: rgba(255, 255, 255, .3); }
 .wide { width: 100%; }
 
+dialog:not([open]) { display: none; }
 dialog.modal {
   width: min(380px, 92vw);
   position: relative;

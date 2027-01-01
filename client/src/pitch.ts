@@ -33,7 +33,7 @@ function yieldToBrowser() {
 export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasElement, state: Practice) {
   const compact = matchMedia('(pointer: coarse)').matches
   const context = canvas.getContext('webgl2', {
-    antialias: !compact, alpha: false, powerPreference: 'high-performance',
+    antialias: false, alpha: false, powerPreference: 'high-performance',
   })
   if (!context) throw Error('Cần bật WebGL 2 để hiển thị sân 3D.')
   const renderer = new WebGLRenderer({ canvas, context })

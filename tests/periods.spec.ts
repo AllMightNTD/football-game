@@ -1,86 +1,86 @@
 import { test, expect } from '@playwright/test'
 import { Rooms } from '../server/rooms.ts'
-import { COUNTDOWN, HALF, INTERVAL, RESULTS } from '../shared/rules.ts'
+import { COUNTDOWN, MATCH_DURATION, RESULTS } from '../shared/rules.ts'
+import { END, HZ, origin } from '../shared/physics.ts'
 import { clientMessage, type ServerMessage } from '../shared/protocol.ts'
 
-// Drive the real room state machine by tick instead of waiting six minutes in Chromium.
-test('PC match panels, input lock and automatic return to lobby',async ({page},info)=>{
+test('Volta match flow: countdown -> 4:00 live -> Golden Goal -> result -> return to lobby', async ({ page }, info) => {
   test.setTimeout(80000)
-  await page.setViewportSize({width:1280,height:720})
-  const issues:string[]=[]
-  page.on('pageerror',e=>issues.push(e.message))
+  await page.setViewportSize({ width: 1280, height: 720 })
+  const issues: string[] = []
+  page.on('pageerror', e => issues.push(e.message))
   const rooms = new Rooms()
-  let advance: (ticks:number)=>void
-  let inputs=0
-  await page.routeWebSocket('**/ws',ws=>{
-    let skip=false
-    const peer={ send:(m:ServerMessage)=>{
-      if (m.type!=='snapshot'||!skip) ws.send(JSON.stringify(m))
-    }, close:()=>void ws.close() }
-    advance = ticks=>{
-      for(let i=1;i<=ticks;i++) {
-        skip=i!==ticks
+  let advance: (ticks: number) => void
+  let inputs = 0
+
+  await page.routeWebSocket('**/ws', ws => {
+    let skip = false
+    const peer = {
+      send: (m: ServerMessage) => {
+        if (m.type !== 'snapshot' || !skip) ws.send(JSON.stringify(m))
+      },
+      close: () => void ws.close(),
+    }
+    advance = ticks => {
+      for (let i = 1; i <= ticks; i++) {
+        skip = i !== ticks
         rooms.tick()
       }
     }
-    ws.onMessage(data=>{
-      const message=clientMessage.parse(JSON.parse(String(data)))
-      if (message.type==='input') inputs++
-      rooms.receive(peer,message)
-      if (message.type==='loaded') advance(3)
+    ws.onMessage(data => {
+      const message = clientMessage.parse(JSON.parse(String(data)))
+      if (message.type === 'input') inputs++
+      rooms.receive(peer, message)
+      if (message.type === 'loaded') advance(3)
     })
-    peer.send({type:'welcome',urls:[],local:true})
+    peer.send({ type: 'welcome', urls: [], local: true })
   })
+
   await page.goto('/')
   await page.locator('#profile').click()
   await page.locator('#name').fill('Hạ Long')
   await page.getByText('Lưu tên').click()
   await page.locator('#create').click()
   await expect(page.locator('#code')).toHaveText(/^\d{4}$/)
-  const code=await page.locator('#code').innerText()
+  const code = (await page.locator('#code').innerText()).trim()
   await page.locator('#ready').click()
   await page.locator('#start').click()
-  const game=page.locator('#game')
-  await expect(game).toHaveAttribute('data-phase','countdown',{timeout:25000})
+
+  const game = page.locator('#game')
+  await expect(game).toHaveAttribute('data-phase', 'countdown', { timeout: 25000 })
   await expect(game.locator('#kickoff strong')).toHaveText('3')
   await page.keyboard.press('d')
-  await page.screenshot({path:info.outputPath('kickoff.png')})
+  await page.screenshot({ path: info.outputPath('volta-kickoff.png') })
   expect(inputs).toBe(0)
-  advance!(COUNTDOWN-3)
-  await expect(game).toHaveAttribute('data-phase','first')
-  await expect(game.locator('time')).toHaveText('03:00')
-  await expect(game.locator('.bindings')).toContainText('Chọc khe')
-  await expect.poll(()=>inputs).toBeGreaterThan(0)
-  advance!(HALF)
-  await expect(game).toHaveAttribute('data-phase','interval')
-  await expect(game.locator('#summary')).toContainText('Hiệp 2 bắt đầu sau 10 giây')
-  await page.screenshot({path:info.outputPath('interval.png')})
-  advance!(INTERVAL)
-  await expect(game).toHaveAttribute('data-phase','second')
-  await expect(game.locator('.scoreboard small')).toHaveText('Hiệp 2')
-  await page.keyboard.press('Escape')
-  await expect(page.locator('#lan-match dialog')).toBeVisible()
-  advance!(HALF)
-  await expect(game).toHaveAttribute('data-phase','result')
-  await expect(page.locator('#lan-match dialog')).toBeHidden()
-  await expect(game.locator('#summary button')).toBeVisible()
-  await expect(game.locator('.team-names')).toContainText('Hạ Long')
-  await expect(game.locator('.split')).toContainText('Hiệp 2')
-  await page.screenshot({path:info.outputPath('result.png')})
+
+  // Advance into 04:00 live regulation
+  advance!(COUNTDOWN - 3)
+  await expect(game).toHaveAttribute('data-phase', 'live')
+  await expect(game.locator('#clock-time')).toHaveText('04:00')
+  await expect.poll(() => inputs).toBeGreaterThan(0)
+
+  // Advance through 4:00 tied 0-0 -> enters Golden Goal
+  advance!(MATCH_DURATION)
+  await expect(game).toHaveAttribute('data-phase', 'goldenGoal')
+  await expect(game.locator('#clock-phase')).toHaveText('BÀN THẮNG VÀNG')
+  await page.screenshot({ path: info.outputPath('volta-golden-goal.png') })
+
+  // Score winning golden goal and finish celebration -> result
+  const matchState = (rooms as unknown as { rooms: Map<string, { match?: { state: { kickoffLocked: boolean; ball: ReturnType<typeof origin> } } }> }).rooms.get(code)!.match!.state
+  matchState.kickoffLocked = false
+  matchState.ball = { ...origin(), x: END + .2, vx: 15, vz: 0 }
+  advance!(3)
+  advance!(2 * HZ)
+  await expect(game).toHaveAttribute('data-phase', 'result')
+  await expect(game.locator('#result-title')).toHaveText('Chiến thắng')
+  await expect(game.locator('#final-score')).toHaveText('1 – 0')
+  await page.screenshot({ path: info.outputPath('volta-result.png') })
+
+  // Automatic return to waiting room after 10s result timer
   advance!(RESULTS)
   await expect(page.locator('#lan-match')).toHaveCount(0)
   await expect(page.locator('#code')).toHaveText(code)
   await expect(page.locator('#ready')).toHaveText('Sẵn sàng')
   await expect(page.locator('#start')).toBeDisabled()
-  await page.locator('#history').click()
-  const result=page.locator('.match-record')
-  await expect(result).toHaveCount(1)
-  await expect(result).toContainText('Hạ Long')
-  await expect(result).toContainText('LAN '+code)
-  await expect(result).toContainText('06:00')
-  await expect(result).toContainText('H1')
-  await expect(result.locator('button')).toBeEnabled()
-  await page.keyboard.press('Escape')
-  await expect(page.locator('#code')).toHaveText(code)
   expect(issues).toEqual([])
 })

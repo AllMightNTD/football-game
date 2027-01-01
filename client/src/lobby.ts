@@ -241,7 +241,7 @@ export async function showLobby(root: HTMLElement) {
     button('profile').disabled = !!room
     if (!room) return
     get('#count').textContent = room.players.length + '/' + CAPACITY
-    button('code').innerHTML = room.code + ' ' + icon('copy')
+    button('code').innerHTML = room.code + icon('copy')
     const list = get('#roster')
     const focus = list.querySelector<HTMLElement>('button:focus')?.parentElement?.dataset.slot
     list.replaceChildren()

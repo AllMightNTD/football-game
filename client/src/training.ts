@@ -288,14 +288,15 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
       const dt = Math.min(.2, delta)
       previous = now
       if (!lan && !dialog.open) advance(dt)
-      if (!document.hidden && view.canRender(now)) {
+      if (!document.hidden && !dialog.open && view.canRender(now)) {
         const elapsed = lastDraw ? Math.max(0, (now - lastDraw) / 1000) : 0
         lastDraw = now
         const renderDt = Math.min(.2, elapsed)
-        view.adapt(blocked || dialog.open ? 0 : renderDt)
+        view.adapt(blocked ? 0 : renderDt)
         lan?.sample(renderDt, now)
         draw(renderDt)
-      } else if (!document.hidden && hudDirty) {
+      } else if (!document.hidden && (hudDirty || (lan && dialog.open))) {
+        lan?.sample(dt, now)
         updateHud()
       }
       frame = requestAnimationFrame(loop)

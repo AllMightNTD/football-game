@@ -149,7 +149,7 @@ it('shares one authoritative timeline and slot-7 compact reconnect across eight 
   try {
     await Promise.all(users.map(c => c.next('welcome')))
     let code = ''
-    const seats = []
+    const seats: Array<{ type: 'joined'; token: string; id: string }> = []
     for (const [i, user] of users.entries()) {
       user.send(i ? { type: 'join', code, name: 'PC' + i } : { type: 'create', name: 'Chủ phòng' })
       seats.push(await user.next('joined'))
