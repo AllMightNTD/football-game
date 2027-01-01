@@ -18,37 +18,59 @@ try {
       ctx.translate(END, SIDE)
       let seed = 412
       const random = () => (seed = seed * 16807 % 2147483647) / 2147483647
-      // Clean realistic floodlit synthetic Volta turf stripes (muted emerald tones)
-      for (let i = 0; i < 12; i++) {
-        ctx.fillStyle = i % 2 ? '#1f6a43' : '#25764a'
-        ctx.fillRect(-END + i * END / 6, -SIDE, END / 6 + .02, 2 * SIDE)
+
+      // Vibrant floodlit FC Online 4 Volta Live mowed turf stripes (14 crisp bands across 48m)
+      const stripes = 14
+      const bandW = (END * 2) / stripes
+      for (let i = 0; i < stripes; i++) {
+        ctx.fillStyle = i % 2 ? '#1c773f' : '#24894a'
+        ctx.fillRect(-END + i * bandW, -SIDE, bandW + .03, 2 * SIDE)
       }
-      // Subtle micro-grain texture
-      const blades = resolution === 2048 ? 60000 : 150000
-      let groups = [new Path2D(), new Path2D()]
+
+      // Fine multi-tone turf fiber grain for realistic close-up surface texture
+      const blades = resolution === 2048 ? 75000 : 180000
+      let dark = new Path2D(), light = new Path2D()
       for (let i = 0; i < blades; i++) {
         const x = (random() * 2 - 1) * END, y = (random() * 2 - 1) * SIDE
-        const path = groups[random() < .5 ? 0 : 1]!
-        path.rect(x, y, .04, .09)
+        const path = random() < .52 ? dark : light
+        path.rect(x, y, .035, .085)
         if (i % 512 === 511 || i === blades - 1) {
-          ctx.fillStyle = '#0825181c'; ctx.fill(groups[0]!)
-          ctx.fillStyle = '#b4e8c416'; ctx.fill(groups[1]!)
-          groups = [new Path2D(), new Path2D()]
+          ctx.fillStyle = '#072a1620'; ctx.fill(dark)
+          ctx.fillStyle = '#c4f8d218'; ctx.fill(light)
+          dark = new Path2D(); light = new Path2D()
         }
       }
-      // Subtle floodlight falloff toward outer walls
-      const light = ctx.createRadialGradient(0, 0, 2, 0, 0, END * 1.15)
-      light.addColorStop(0, '#d8ffe80d')
-      light.addColorStop(.7, '#00000000')
-      light.addColorStop(1, '#040b1448')
-      ctx.fillStyle = light
+
+      // Subtle stadium floodlight brightness in center and cool evening falloff at walls
+      const flood = ctx.createRadialGradient(0, 0, 3, 0, 0, END * 1.18)
+      flood.addColorStop(0, '#e8fff014')
+      flood.addColorStop(.62, '#00000000')
+      flood.addColorStop(1, '#040a1252')
+      ctx.fillStyle = flood
       ctx.fillRect(-END, -SIDE, 2 * END, 2 * SIDE)
 
-      // Crisp Volta court lines (no corner arcs, no star emblem)
-      ctx.strokeStyle = ctx.fillStyle = '#eef6f2e8'
-      ctx.lineWidth = .10
-      ctx.strokeRect(-END + .08, -SIDE + .08, END * 2 - .16, SIDE * 2 - .16)
+      // Subtle natural wear in the six-yard goalkeeper zones
+      for (const sign of [-1, 1]) {
+        const wear = ctx.createRadialGradient(sign * (END - 1.6), 0, .2, sign * (END - 1.6), 0, 3.2)
+        wear.addColorStop(0, '#2c5a3430')
+        wear.addColorStop(1, '#2c5a3400')
+        ctx.fillStyle = wear
+        ctx.fillRect(sign > 0 ? END - 5.5 : -END, -4.5, 5.5, 9)
+      }
+
+      // Clean geometric Volta center circle inner shadow ring (minimalist FC Online 4 look)
+      ctx.strokeStyle = '#ffffff12'
+      ctx.lineWidth = .38
+      ctx.beginPath()
+      ctx.arc(0, 0, circleR * .58, 0, Math.PI * 2)
+      ctx.stroke()
+
+      // Ultra-sharp white broadcast court markings
+      ctx.strokeStyle = ctx.fillStyle = '#f4f8fbf0'
+      ctx.lineWidth = .11
+      ctx.strokeRect(-END + .09, -SIDE + .09, END * 2 - .18, SIDE * 2 - .18)
       ctx.fillRect(-.055, -SIDE, .11, 2 * SIDE)
+
       const circle = (x: number, z: number, r: number) => {
         ctx.beginPath()
         ctx.arc(x, z, r, 0, Math.PI * 2)
@@ -56,19 +78,27 @@ try {
         else ctx.stroke()
       }
       circle(0, 0, circleR)
-      circle(0, 0, .18)
+      circle(0, 0, .20)
+
       for (const sign of [-1, 1]) {
         ctx.save()
         ctx.scale(sign, 1)
+        // Penalty arc box
         ctx.beginPath()
         ctx.arc(END, -MOUTH, AREA_RADIUS, -Math.PI / 2, -Math.PI, true)
         ctx.lineTo(END - AREA_RADIUS, MOUTH)
         ctx.arc(END, MOUTH, AREA_RADIUS, Math.PI, Math.PI / 2, true)
         ctx.stroke()
-        circle(END - AREA_RADIUS, 0, .14)
+        // Crisp 6m goal box inside penalty zone for realistic depth cue
+        ctx.lineWidth = .09
+        ctx.strokeRect(END - 2.6, -MOUTH - 1.1, 2.6, (MOUTH + 1.1) * 2)
+        ctx.lineWidth = .11
+        // Penalty spot + second Volta penalty spot
+        circle(END - AREA_RADIUS, 0, .15)
+        circle(END - 10.5, 0, .11)
         ctx.restore()
       }
-      return canvas.toDataURL('image/webp', .92)
+      return canvas.toDataURL('image/webp', .93)
     }, { resolution, END, MOUTH, SIDE, AREA_RADIUS, circleR: KICKOFF.circleRadius })
     if (!image.startsWith('data:image/webp;base64,')) throw Error('WebP encoding failed')
     const bytes = Buffer.from(image.split(',')[1]!, 'base64')

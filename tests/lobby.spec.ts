@@ -25,6 +25,24 @@ test('minimalist FC Online 4 Volta lobby: edit name, create 8-slot room, join, r
   await expect(page.locator('#profile strong')).toHaveText('VoltaPro')
   await page.screenshot({ path: testInfo.outputPath('volta-home.png') })
 
+  // FC Online 4 Settings modal in lobby: toggle Pass Assist & Shot Assist and verify persistence
+  await page.locator('#open-settings').click()
+  await expect(page.locator('#modal-title')).toHaveText('Cài đặt FC Online')
+  await page.locator('#set-pass [data-value="semi"]').click()
+  await page.locator('#set-shot [data-value="manual"]').click()
+  await expect(page.locator('#set-pass [data-value="semi"]')).toHaveClass(/active/)
+  await expect(page.locator('#set-shot [data-value="manual"]')).toHaveClass(/active/)
+  await page.screenshot({ path: testInfo.outputPath('volta-settings.png') })
+  await page.locator('#close').click()
+  await page.reload()
+  await page.locator('#open-settings').click()
+  await expect(page.locator('#set-pass [data-value="semi"]')).toHaveClass(/active/)
+  await expect(page.locator('#set-shot [data-value="manual"]')).toHaveClass(/active/)
+  // Restore defaults
+  await page.locator('#set-pass [data-value="auto"]').click()
+  await page.locator('#set-shot [data-value="auto"]').click()
+  await page.locator('#close').click()
+
   // Create 5v5 room (8 seats)
   await page.locator('#create').click()
   await expect(page.locator('#code')).toHaveText(/^\d{4}$/)

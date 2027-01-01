@@ -3,12 +3,13 @@ import { cancelPowerBar, isPassBarKind } from '../../shared/shots.ts'
 import { HZ, TEAM_OUTFIELD, clamp, fixedClock } from '../../shared/physics.ts'
 import { calls } from '../../shared/futsal.ts'
 import { liveHalf, matchClock, stepMatch, type MatchClock } from '../../shared/rules.ts'
-import { practice, restart, selectClosestHome } from '../../shared/training.ts'
+import { maybeAutoSwitch, practice, restart, selectClosestHome } from '../../shared/training.ts'
 import { pitchView } from './pitch.ts'
-import { PLAYER_COLORS, POWER_BAR, ROLE_TAGS, TEAMWORK } from '../../shared/tuning.ts'
+import { ASSIST, PLAYER_COLORS, POWER_BAR, ROLE_TAGS, TEAMWORK } from '../../shared/tuning.ts'
 import { keyboard } from './controls.ts'
 import { periods } from './periods.ts'
 import { readProfile, saveProfile } from './profile.ts'
+import { mountSettings } from './settingsPanel.ts'
 import type { LanSession } from './sync.ts'
 import './training.css'
 
@@ -58,10 +59,9 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
       </section>
       <dialog id="pause-dialog" class="pause-modal" aria-labelledby="pause-title">
         <h2 id="pause-title">${lan ? 'Phòng ' + lan.room.code : 'Tạm dừng'}</h2>
-        <div class="pause-list">
+        <div id="pause-settings"></div>
+        <div class="pause-actions">
           <button id="resume" class="primary">Tiếp tục</button>
-          <button id="toggle-scheme" class="secondary"></button>
-          <button id="toggle-audio" class="secondary"></button>
           ${lan
             ? '<button id="leave-match" class="secondary danger">Rời trận</button>'
             : '<button id="rematch" class="secondary">Chơi lại</button><button id="leave-match" class="secondary danger">Về sảnh</button>'}
@@ -85,38 +85,37 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
     const state = lan?.state ?? practice('striker', true)
     let soloClock: MatchClock = matchClock()
     if (!lan) state.seed = Math.floor(Math.random() * 0x7fffffff)
+    ASSIST.passMode = profile.passAssist
+    ASSIST.shotMode = profile.shotAssist
+    state.autoSwitch = profile.autoSwitch
 
     const view = await pitchView(get<HTMLCanvasElement>('#world'), get<HTMLCanvasElement>('#markers'), state)
     if (signal.aborted) { view.dispose(); return }
 
     const game = get('#game')
     const dialog = get<HTMLDialogElement>('#pause-dialog')
-    const schemeBtn = get<HTMLButtonElement>('#toggle-scheme')
-    const audioBtn = get<HTMLButtonElement>('#toggle-audio')
 
     let wasd = profile.wasd
     let audio = profile.audio
+    let overheadBar = profile.overheadBar
     let controls = keyboard(state, !!lan, wasd)
 
-    function syncMenuLabels() {
-      schemeBtn.textContent = 'Điều khiển: ' + (wasd ? 'WASD' : 'FO4 (Mũi tên)')
-      audioBtn.textContent = 'Âm thanh: ' + (audio ? 'Bật' : 'Tắt')
-    }
-    syncMenuLabels()
-
-    schemeBtn.onclick = () => {
-      wasd = !wasd
-      controls.clear()
-      controls = keyboard(state, !!lan, wasd)
-      syncMenuLabels()
-      void saveProfile({ wasd })
-    }
-    audioBtn.onclick = () => {
-      audio = !audio
-      if (audio) enableEffects()
-      syncMenuLabels()
-      void saveProfile({ audio })
-    }
+    mountSettings(get('#pause-settings'), profile, patch => {
+      if (patch.wasd !== undefined) {
+        wasd = patch.wasd
+        controls.clear()
+        controls = keyboard(state, !!lan, wasd)
+      }
+      if (patch.audio !== undefined) {
+        audio = patch.audio
+        if (audio) enableEffects()
+      }
+      if (patch.passAssist !== undefined) ASSIST.passMode = patch.passAssist
+      if (patch.shotAssist !== undefined) ASSIST.shotMode = patch.shotAssist
+      if (patch.autoSwitch !== undefined) state.autoSwitch = patch.autoSwitch
+      if (patch.overheadBar !== undefined) overheadBar = patch.overheadBar
+      void saveProfile(patch)
+    })
 
     function resetSoloMatch() {
       clearInput()
@@ -240,7 +239,7 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
     }
 
     function draw(dt: number) {
-      view.render(dt, lan?.room)
+      view.render(dt, lan?.room, overheadBar)
       updateHud()
     }
 
@@ -252,6 +251,9 @@ export async function showTraining(root: HTMLElement, lan?: LanSession) {
         if (input.change && !state.pause && !state.setPiece && liveHalf(soloClock)) {
           cancelPowerBar(state.players[state.selected]!, false)
           state.selected = selectClosestHome(state)
+          state.autoSwitchCooldown = 36
+        } else if (liveHalf(soloClock)) {
+          maybeAutoSwitch(state, input)
         }
         const commands = Array(TEAM_OUTFIELD * 2).fill(undefined)
         commands[state.selected] = input

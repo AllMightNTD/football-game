@@ -4,14 +4,23 @@ export const CURL = {
   maxMidpointRatio:.13, defaultSide:1, groundDecay:1.6,
   bounceRetention:.84, impactRetention:.28,
 }
+export type AssistLevel = 'auto' | 'semi' | 'manual'
+export type AutoSwitchMode = 'auto' | 'manual'
 export const ASSIST = {
   enabled:true,
+  passMode:'auto' as AssistLevel,
+  shotMode:'auto' as AssistLevel,
+  passScale:{ auto:1, semi:.58, manual:0 } as Record<AssistLevel, number>,
+  passConeScale:{ auto:1, semi:.76, manual:0 } as Record<AssistLevel, number>,
+  shotScale:{ auto:1, semi:.52, manual:0 } as Record<AssistLevel, number>,
+  shotConeScale:{ auto:1, semi:.68, manual:0 } as Record<AssistLevel, number>,
+  wallBankMargin:4.5,
   practice:{pass:.70,shot:.40,curl:.18}, match:{pass:.50,shot:.25,curl:.12},
   // Degrees, metres, fractions of pitch length.
   facingCone:45, keyCone:40, laneRadius:.9, blockedPenalty:60, distancePenalty:.15,
   radius:{pass:.45,drivenPass:.52,oneTwo:.45,through:.72,loftThrough:1,threadedThrough:.76,loft:.85,drivenCross:.85,earlyCross:.92,lowCross:.72}, lead:true, marker:true,
   throughLead:4.8, maxFlight:2.8, receiveGrace:.28,
-  shotRange:21, goalAngle:62, cancelAngle:35, margin:.14,
+  shotRange:23, goalAngle:65, cancelAngle:35, margin:.14,
   keeperOffset:.40, oppositeChance:{easy:.85,normal:.65,hard:.45},
 }
 export const TEAMWORK = {

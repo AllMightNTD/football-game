@@ -1,4 +1,4 @@
-"""Generate editable, rigged Hanoi players and compressed skinned GLBs with Blender 4+."""
+"""Generate editable, rigged realistic athletic FC Online 4 footballers and Draco GLBs with Blender 4+."""
 
 import argparse
 import json
@@ -39,7 +39,7 @@ def section(ring: Ring, n: int, power: float) -> list[Point]:
 
 
 class Player:
-    """Build a neutral, symmetrical A-pose in metres, facing -Y with Z up."""
+    """Build a realistic proportional athletic footballer (1:7.2) in metres, facing -Y with Z up."""
 
     def __init__(self, preset: dict, palette: dict[str, str]) -> None:
         self.data = preset
@@ -52,18 +52,19 @@ class Player:
         self.w = body["shoulderWidth"] / 2
         self.head = self.h * body["headRatio"]
         self.chin = self.h - self.head
-        self.shoulder = self.chin - .11 * self.head
+        # Realistic athletic neck length (~26% of head height)
+        self.shoulder = self.chin - .26 * self.head
         self.parts: list[bpy.types.Object] = []
         self.colors = {}
         for key, value in palette.items():
             mat = bpy.data.materials.new(key)
             mat.diffuse_color = linear(value)
-            mat.roughness = .93
+            mat.roughness = .76
             if bpy.app.version < (5, 0, 0):
                 mat.use_nodes = True
             shader = mat.node_tree.nodes.get("Principled BSDF")
             shader.inputs["Base Color"].default_value = mat.diffuse_color
-            shader.inputs["Roughness"].default_value = .93
+            shader.inputs["Roughness"].default_value = .76
             self.colors[key] = mat
 
     def mesh(self, name: str, color: str, vertices: list[Point],
@@ -82,15 +83,15 @@ class Player:
 
     def loft(self, name: str, color: str, rings: list[Ring],
              n: int = 12, power: float = 1) -> bpy.types.Object:
-        """Create a closed solid from successive rounded or rectangular sections."""
-        soft = name.startswith(("Arm","Head","Neck","Shirt","Hem","Waist","Sleeve",
-                                "Pants","Leg","Sock","Footwear","Hand","Ear","Hair","Nape"))
+        """Create a closed solid from successive smooth athletic cross sections."""
+        soft = name.startswith(("Arm", "Head", "Neck", "Shirt", "Hem", "Waist", "Sleeve",
+                                "Pants", "Leg", "Sock", "Footwear", "Hand", "Ear", "Hair", "Nape", "Collar"))
         if soft:
-            n = max(n, 16)
-            if name.startswith(("Pants","Waist","Footwear")):
-                power = max(power,.76)
-            if name in ("Shirt","Hem"):
-                power = .58
+            n = max(n, 18)
+            if name.startswith(("Pants", "Waist", "Footwear")):
+                power = max(power, .78)
+            if name in ("Shirt", "Hem"):
+                power = .72
         vertices = [v for ring in rings for v in section(ring, n, power)]
         faces = [tuple(reversed(range(n))), tuple(range(len(vertices)-n, len(vertices)))]
         for start in range(0, len(vertices) - n, n):
@@ -99,7 +100,6 @@ class Player:
                 faces.append((a, b, b+n, a+n))
         obj = self.mesh(name, color, vertices, faces)
         if soft:
-            # Smooth the silhouette while keeping flat caps, decals and hair tips.
             for face in obj.data.polygons:
                 face.use_smooth = face.index >= 2
         return obj
@@ -119,17 +119,18 @@ class Player:
         return obj
 
     def badge(self, x: float, y: float, z: float, radius: float) -> None:
-        """Flat five-point star on the jersey."""
+        """Compact modern club crest shield on the left chest."""
         vertices = [(x, y, z)]
-        for i in range(10):
-            a = math.pi * i / 5
-            r = radius if i % 2 == 0 else radius * .45
-            vertices.append((x-r * math.sin(a), y, z+r * math.cos(a)))
-        color = "gold" if self.kit["shirtColor"] != "gold" else "red"
-        self.mesh("Star", color, vertices, [(0, 1+i, 1+(i+1) % 10) for i in range(10)])
+        for i in range(8):
+            a = math.tau * i / 8
+            rx = radius * (.88 if math.cos(a) > 0 else .76)
+            rz = radius * (1.05 if math.sin(a) < 0 else .92)
+            vertices.append((x - rx * math.cos(a), y, z + rz * math.sin(a)))
+        color = "gold" if self.kit["shirtColor"] != "gold" else "cream"
+        self.mesh("Star", color, vertices, [(0, 1+i, 1+(i+1) % 8) for i in range(8)])
 
     def number(self, y: float, z: float, height: float, back: bool) -> None:
-        """Extruded sports numerals. Reverse X on the back so digits read correctly."""
+        """Clean pro broadcast kit numerals. Reverse X on the back so digits read correctly."""
         digits = str(self.data["team"]["number"])
         color = "ink" if self.kit["shirtColor"] in ("gold", "cream") else "cream"
         strokes = ("abcdef", "bc", "abged", "abgcd", "fgbc",
@@ -141,56 +142,66 @@ class Player:
             if digit == "1":
                 direction = -1 if back else 1
                 self.block("Number.Base", color, (direction*mid*height, y, z-.44*height),
-                           (.45*height, .004, .14*height), 0)
-                self.block("Number.Flag", color, (direction*(mid-.063)*height, y, z+.383*height),
-                           (.248*height, .004, .14*height), 0, direction*.46)
+                           (.42*height, .0035, .13*height), 0)
+                self.block("Number.Flag", color, (direction*(mid-.06)*height, y, z+.38*height),
+                           (.23*height, .0035, .13*height), 0, direction*.46)
             for key in strokes[int(digit)]:
                 sx, sz = segments[key]
                 if digit == "1":
                     sx = .025
-                dx, dz = (.62, .14) if key in "adg" else (.14, .44)
+                dx, dz = (.58, .13) if key in "adg" else (.13, .44)
                 x = (mid + sx) * height * (-1 if back else 1)
-                self.block("Number", color, (x, y, z+sz*height), (dx*height, .004, dz*height), 0)
+                self.block("Number", color, (x, y, z+sz*height), (dx*height, .0035, dz*height), 0)
 
     def torso(self) -> None:
-        """Tapered football shirt with trim, collar, crest and two jersey numbers."""
+        """Athletic V-tapered modern football jersey with crewneck collar, crest and pro numbers."""
         w, low, top = self.w, self.hip, self.shoulder
-        d = self.h * .069
+        d = self.h * .063
         jersey, trim = self.kit["shirtColor"], self.kit["trim"]
-        chest = w * (.84 if self.kit["shirt"] == "tee" else .74)
+        chest = w * (.88 if self.kit["shirt"] == "tee" else .78)
+        span = top - low
+
+        # Tailored waist/hip waistband of football shorts
         self.loft("Waist", self.kit["pantsColor"], [
-            (low-.126, .74*w, d*.82, 0, 0), (low-.05, .85*w, d*1.08, 0, 0),
-            (low-.012, .80*w, d*1.04, 0, 0), (low, .76*w, d*.92, 0, 0)], 16, .4)
+            (low-.13, .72*w, d*.82, 0, 0), (low-.055, .80*w, d*1.04, 0, 0),
+            (low-.012, .75*w, d*1.00, 0, 0), (low+.005, .72*w, d*.92, 0, 0)], 18, .74)
+
+        # Athletic sculpted football shirt (fitted waist widening smoothly into chest & shoulders)
         self.loft("Shirt", jersey, [
-            (low-.022, .78*w, d*.9, 0, 0), (low+.02, .80*w, d, 0, 0),
-            (low+(top-low)*.14, .74*w, d, 0, 0),
-            (low+(top-low)*.21, .73*w, d, 0, 0), (low+(top-low)*.44, .76*w, d, 0, 0),
-            (low+(top-low)*.64, chest, d, 0, 0), (top-.11, chest, d, 0, 0),
-            (top-.035, chest*1.015, d*.95, 0, 0), (top, chest*.97, d*.88, 0, 0),
-            (top+.026, chest*.81, d*.78, 0, 0), (top+.041, .49*w, d*.68, 0, 0),
-        ], 16, .26)
-        self.loft("Hem", trim, [(low-.017, .798*w, d*.94, 0, 0),
-                               (low+.003, .814*w, d, 0, 0)], 16, .26)
-        self.loft("Neck", "skin", [(top, .079, .077, 0, 0),
-                                   (self.chin+.08, .081, .079, 0, 0)])
-        self.loft("Collar", trim, [(top+.022, .114, .094, 0, 0),
-                                    (top+.048, .096, .084, 0, 0)], 16)
-        mid = low + (top-low)*.46
-        depth = d * math.cos(math.pi / 16)**.26 + .0016
-        self.number(-depth, mid, min((top-low)*.32, .137), False)
-        self.number(depth, mid, min((top-low)*.43, .171), True)
-        self.badge(.32*w, -depth-.001, top-.125, .032)
-        for side in [-1, 1]:
-            # Inset racing stripes and pointed trim on each flank.
-            self.block("Shirt.V", trim, (.042*side, -d*.956, top-.02),
-                       (.098, .013, .023), .2, side*.79)
-            for y in [-1, 1]:
-                verts = [(side*w*x, y*d*k, low+(top-low)*t) for x, k, t in [
-                    (.69, .956, .09), (.41, 1.021, .34), (.675, .983, .21),
-                    (.70, .97, .33), (.52, 1.012, .49), (.73, .97, .41)]]
-                tri = [(0, 2, 1), (3, 5, 4)]
-                self.mesh("Shirt.Flash", trim, verts, tri if y*side < 0 else
-                          [tuple(reversed(f)) for f in tri])
+            (low-.020, .74*w, d*.90, 0, 0),
+            (low+.025, .75*w, d*.96, 0, 0),
+            (low+span*.18, .71*w, d*.95, 0, 0),
+            (low+span*.38, .74*w, d*1.01, 0, -.004),
+            (low+span*.62, chest*.94, d*1.05, 0, -.006),
+            (low+span*.82, chest*1.01, d*1.00, 0, -.004),
+            (top-.025, chest*.99, d*.91, 0, -.002),
+            (top+.008, chest*.86, d*.80, 0, 0),
+            (top+.026, .44*w, d*.66, 0, 0),
+        ], 18, .72)
+
+        # Subtle bottom jersey hem trim
+        self.loft("Hem", trim, [
+            (low-.015, .754*w, d*.93, 0, 0),
+            (low+.002, .762*w, d*.97, 0, 0)], 18, .72)
+
+        # Proportional athletic neck (slim and natural)
+        self.loft("Neck", "skin", [
+            (top-.005, .062, .063, 0, -.004),
+            (top+.035, .056, .058, 0, -.004),
+            (self.chin+.042, .055, .057, 0, -.004)], 18, .92)
+
+        # Clean modern football crewneck collar
+        self.loft("Collar", trim, [
+            (top+.010, .092, .086, 0, -.003),
+            (top+.034, .076, .074, 0, -.003)], 18, .85)
+
+        # Crisp front chest number (small) and large broadcast back number
+        front_y = -(d * 1.055 + .003)
+        back_y = d * 1.035 + .003
+        self.number(front_y, low + span * .49, min(span * .20, .105), False)
+        self.number(back_y, low + span * .52, min(span * .42, .205), True)
+        self.badge(.38 * w, front_y - .001, low + span * .72, .027)
+
         if self.acc["scarf"]:
             self.scarf()
         for sign, side in [(-1, ".R"), (1, ".L")]:
@@ -198,219 +209,214 @@ class Player:
             self.leg(sign, side)
 
     def scarf(self) -> None:
-        """Checkered red and ink neck wrap with two trailing ends behind the shoulder."""
+        """Optional scarf (disabled in Volta presets)."""
         base = self.shoulder + .009
-        bands = [(base-.024, .15, .126, 0, 0), (base+.02, .157, .129, 0, 0),
-                 (base+.065, .134, .113, 0, 0)]
-        scarf = self.loft("Scarf", "red", bands, 20)
-        scarf.data.materials.append(self.colors["ink"])
-        for face in list(scarf.data.polygons)[2:]:
-            row, col = divmod(face.index-2, 20)
-            face.material_index = (row+col) % 2
-        for i in range(5):
-            z = base-.019-i*.036
-            for k in range(2):
-                self.block("Scarf.Tail", ("ink", "red")[(i+k) % 2],
-                           (-.102-.007*i+.033*k, .123+.009*i, z), (.036, .022, .037), 0)
+        bands = [(base-.024, .12, .11, 0, 0), (base+.02, .125, .112, 0, 0), (base+.055, .108, .10, 0, 0)]
+        self.loft("Scarf", "red", bands, 18)
+        for i in range(4):
+            self.block("Scarf.Tail", "ink", (-.09-.006*i, .11+.008*i, base-.02-i*.035), (.034, .020, .035), 0)
 
     def arm(self, sign: int, suffix: str) -> None:
-        """Slightly bent arms, contrasting cuffs, wristbands and mitts."""
+        """Realistic muscular arms, tailored short football sleeves and proportional hands/GK gloves."""
         w = self.w
-        size = w*.285
+        size = w * .235
         def ring(t: float, scale: float) -> Ring:
             x, y, z = rig.arm_point(self, sign, t)
-            return (z, size*scale, size*scale*1.04, x, y)
-        # Terminate the hidden part of the arm inside the sleeve so the shoulder
-        # cap cannot break through the fabric when the arm is raised.
-        cap = [(.20, .93)] if self.kit["shirt"] == "tee" else [(.04, 1.13), (-.065, .69)]
+            return (z, size * scale, size * scale * 1.05, x, y)
+
+        cap = [(.20, .92)] if self.kit["shirt"] == "tee" else [(.04, 1.08), (-.06, .66)]
         self.loft("Arm"+suffix, "skin", [ring(t, k) for t, k in [
-            (1.01, .62), (.78, .91), (.62, .85), (.56, .84), (.51, .86), (.46, .85), (.42, .89),
-            (.31, 1.02), *cap]])
+            (1.01, .56), (.84, .74), (.68, .88), (.56, .82), (.50, .84), (.44, .88),
+            (.32, 1.02), *cap]])
+
         if self.kit["shirt"] == "tee":
-            self.loft("Sleeve"+suffix, self.kit["shirtColor"],
-                      [ring(.36, 1.24), ring(.13, 1.34), ring(.03, 1.29), ring(-.022, 1.16), ring(-.065, .85), ring(-.084, .53)])
-            for t, width in [(.36, .047), (.28, .018)]:
-                self.loft("Sleeve.Trim"+suffix, self.kit["trim"],
-                          [ring(t, 1.29), ring(t-width, 1.32)])
-        else:
-            depth = self.h * .069
-            top = self.shoulder-.029
-            self.loft("Tank.Seam"+suffix, self.kit["trim"], [
-                (top-.129, .011, depth*.89, sign*w*.732, 0),
-                (top-.078, .012, depth*.97, sign*w*.706, 0),
-                (top+.023, .013, depth*.843, sign*w*.68, 0),
-                (top+.063, .012, depth*.65, sign*w*.482, 0)], 12, .4)
+            self.loft("Sleeve"+suffix, self.kit["shirtColor"], [
+                ring(.38, 1.18), ring(.22, 1.24), ring(.08, 1.26),
+                ring(-.015, 1.14), ring(-.062, .84), ring(-.082, .52)])
+            self.loft("Sleeve.Trim"+suffix, self.kit["trim"], [
+                ring(.385, 1.20), ring(.345, 1.22)])
+
         if self.acc["wristband"] or self.acc["gloves"]:
-            self.loft("Wristband"+suffix, self.data["team"]["color"],
-                      [ring(.993, .82), ring(.887, .91)])
+            self.loft("Wristband"+suffix, "cream" if not self.acc["gloves"] else self.kit["trim"],
+                      [ring(.985, .74), ring(.895, .82)])
+
         glove = self.acc["gloves"]
         palm = "cream" if glove else "skin"
-        z, _, _, x, y = ring(1.095, 1)
-        s = size*(1.34 if glove else 1.0)
+        z, _, _, x, y = ring(1.09, 1)
+        s = size * (1.26 if glove else .88)
         self.block("Glove"+suffix if glove else "Hand"+suffix, palm,
-                   (x, y, z), (1.53*s, 1.98*s, 2.10*s), .53, sign*.18)
-        self.block("Thumb"+suffix, palm, (x-sign*s*.52, y-s*.80, z+s*.19),
-                   (.84*s, .89*s, 1.19*s), .55)
+                   (x, y, z), (1.38*s, 1.85*s, 2.02*s), .56, sign*.16)
+        self.block("Thumb"+suffix, palm, (x-sign*s*.48, y-s*.74, z+s*.16),
+                   (.76*s, .82*s, 1.08*s), .55)
         if glove:
-            self.block("Glove.Stripe"+suffix, self.kit["trim"], (x, y-s, z),
-                       (s*1.32, .009, .37*s), .12, sign*.18)
+            self.block("Glove.Stripe"+suffix, self.kit["shirtColor"], (x, y-s*.94, z),
+                       (s*1.20, .008, .34*s), .12, sign*.16)
 
     def leg(self, sign: int, suffix: str) -> None:
-        """Tapered leg, loose shorts or cropped pants, socks and footwear."""
-        width = self.w*.39
+        """Athletic sculpted thighs & calves, tailored football shorts, high pro socks and cleats."""
+        width = self.w * .345
         def ring(t: float, scale: float) -> Ring:
             x, y, z = rig.leg_point(self, sign, t)
-            return z, width*scale, width*1.13*scale, x, y
+            return z, width * scale, width * 1.10 * scale, x, y
+
         self.loft("Leg"+suffix, "skin", [ring(t, k) for t, k in [
-            (.08, .57), (.20, .57), (.36, .80), (.43, .76), (.47,.77), (.50, .79), (.53,.78),
-            (.57, .83), (.68, 1.02), (.90, 1.10)]])
-        hem = .61 if self.kit["pants"] == "shorts" else .39
-        bend = [ring(.5, 1.20), ring(.61, 1.20)] if hem < .5 else []
+            (.08, .50), (.18, .54), (.32, .76), (.40, .74), (.46, .72),
+            (.50, .74), (.55, .79), (.68, .98), (.82, 1.08), (.92, 1.12)]])
+
+        hem = .57 if self.kit["pants"] == "shorts" else .39
+        bend = [ring(.50, 1.14), ring(.60, 1.14)] if hem < .5 else []
         self.loft("Pants"+suffix, self.kit["pantsColor"], [
-            ring(hem, 1.17), ring(hem+.08, 1.20), *bend, ring(.85, 1.22),
-            ring(.92, 1.215), ring(.98,1.16), ring(1.027, 1.05)], 12, .47)
-        self.loft("Pants.Trim"+suffix, self.kit["trim"],
-                  [ring(hem, 1.19), ring(hem+.031, 1.215)], 12, .47)
+            ring(hem, 1.10), ring(hem+.07, 1.13), *bend, ring(.84, 1.16),
+            ring(.92, 1.16), ring(.98, 1.12), ring(1.025, 1.02)], 16, .76)
+        self.loft("Pants.Trim"+suffix, self.kit["trim"], [
+            ring(hem, 1.115), ring(hem+.022, 1.13)], 16, .76)
+
         if not self.acc["sandals"]:
-            self.loft("Sock"+suffix, "cream", [ring(.09, .65), ring(.27, .76),
-                                                ring(.36, .85), ring(.46, .822)])
-            for t in [.398, .434]:
-                self.loft("Sock.Stripe"+suffix, self.kit["shirtColor"],
-                          [ring(t, .856), ring(t+.019, .851)])
+            # High pro football socks up to just below the knee
+            self.loft("Sock"+suffix, "cream", [
+                ring(.09, .58), ring(.22, .68), ring(.34, .81), ring(.44, .78)])
+            for t in [.385, .418]:
+                self.loft("Sock.Stripe"+suffix, self.kit["shirtColor"], [
+                    ring(t, .818), ring(t+.016, .814)])
         x = ring(.1, 1)[3]
         self.foot(x, suffix)
 
     def foot(self, x: float, suffix: str) -> None:
-        """Street sandals with inset dots or low-cut boots with laces and contrasting soles."""
-        sandals = self.acc["sandals"]
-        color = "jade" if sandals else "ink"
-        self.loft("Sole"+suffix, "ink" if sandals else self.kit["trim"], [
-            (0, .071, .142, x, -.062), (.009, .076, .15, x, -.062),
-            (.034, .078, .15, x, -.062)], 16, .64)
+        """Sleek modern low-cut football cleats with sculpted toebox and crisp soleplate."""
+        color = "ink"
+        self.loft("Sole"+suffix, self.kit["trim"], [
+            (0.0, .052, .134, x, -.068),
+            (.008, .056, .140, x, -.068),
+            (.022, .057, .140, x, -.068)], 18, .76)
         self.loft("Footwear"+suffix, color, [
-            (.028, .077, .149, x, -.062), (.068, .075, .143, x, -.062),
-            (.086, .072, .129, x, -.060), (.093, .069, .108, x, -.04),
-            (.125, .061, .069, x, .003)], 16, .68)
-        if sandals:
-            for dx in [-.042, -.014, .014, .042]:
-                for j in range(3):
-                    y = -.163+.022*j
-                    self.loft("Sandal.Hole"+suffix, "ink", [
-                        (.082, .008, .009, x+dx, y), (.092+j*.003, .008, .009, x+dx, y)], 8)
-        else:
-            for i in range(3):
-                self.block("Lace"+suffix, "cream", (x, -.119+.021*i, .102+.008*i),
-                           (.081, .012, .009), .16)
-            for side in [-1, 1]:
-                self.block("Boot.Trim"+suffix, self.kit["shirtColor"],
-                           (x+.074*side, -.059, .053), (.008, .099, .023))
+            (.018, .056, .139, x, -.068),
+            (.046, .055, .135, x, -.066),
+            (.068, .053, .122, x, -.058),
+            (.082, .051, .096, x, -.036),
+            (.112, .048, .058, x, .002)], 18, .80)
+        for i in range(3):
+            self.block("Lace"+suffix, "cream", (x, -.112+.019*i, .078+.009*i),
+                       (.046, .009, .007), .18)
+        for side in [-1, 1]:
+            self.block("Boot.Trim"+suffix, self.kit["shirtColor"],
+                       (x+.054*side, -.064, .044), (.006, .088, .016))
 
     def face(self) -> None:
-        """Tapered jaw and layered ink, sclera, iris and catchlight decals."""
+        """Realistic oval human head with natural proportional facial features."""
         h, z = self.head, self.chin
-        def ring(t: float, x: float, y: float) -> Ring:
-            return z+t*h, x*h, y*h, 0, -.012*h
+        def ring(t: float, rx: float, ry: float, cy: float = -.008) -> Ring:
+            return z + t*h, rx*h, ry*h, 0, cy*h
+
+        # Anatomically realistic oval human cranium and tapered athletic jawline
         self.loft("Head", "skin", [ring(*row) for row in [
-            (0, .095, .21), (.068, .23, .326), (.199, .37, .391), (.315, .421, .407),
-            (.50, .428, .407), (.68, .43, .40), (.79, .34, .354), (.845, .27, .26)]], 24, .54)
+            (0.00, .110, .165, -.045),
+            (.09, .210, .275, -.028),
+            (.22, .295, .345, -.014),
+            (.38, .335, .378, -.006),
+            (.56, .348, .392, -.002),
+            (.74, .342, .386, .004),
+            (.86, .295, .338, .010),
+            (.94, .205, .235, .012),
+        ]], 24, .88)
+
         def p(x: float, y: float, t: float) -> Point:
-            return x*h, y*h, z+t*h
+            return x*h, y*h, z + t*h
+
         for s, side in [(-1, ".R"), (1, ".L")]:
-            self.block("Ear"+side, "skin", p(s*.452, 0, .365), (.122*h, .158*h, .221*h), .68)
-            def decal(name, color, layer, coords):
-                verts = [p(s*x, -.424 + .22*x*x - layer*.005, y) for x, y in coords]
+            # Natural proportional ears
+            self.block("Ear"+side, "skin", p(s*.352, .010, .44), (.058*h, .095*h, .185*h), .68)
+
+            def decal(name: str, color: str, layer: int, coords: list[tuple[float, float]]) -> None:
+                verts = [p(s*x, -.382 + .55*x*x - layer*.004, y) for x, y in coords]
                 face = tuple(range(len(verts)))
                 self.mesh(name+side, color, verts, [face if s > 0 else face[::-1]])
-            decal("Eye", "ink", 1, [(.069,.426), (.123,.31), (.254,.312),
-                                    (.316,.377), (.349,.502), (.252,.495)])
-            decal("Eye.White", "cream", 2, [(.081,.413), (.134,.318), (.253,.323),
-                                            (.289,.384), (.301,.465), (.232,.458)])
-            decal("Eye.Iris", "ink", 3, [(.116,.435), (.134,.344), (.171,.31),
-                                         (.207,.323), (.234,.364), (.233,.464)])
-            decal("Eye.Light", "gold" if self.role != "defender" else "jade", 4,
-                  [(.138,.37), (.163,.331), (.194,.332), (.218,.379), (.179,.357)])
-            decal("Highlight", "cream", 5, [(.138,.418), (.152,.396), (.179,.405), (.176,.431)])
-            decal("Brow", "ink", 1, [(.041,.492), (.076,.469), (.285,.551), (.338,.553),
-                                      (.271,.579), (.116,.508)])
-            self.block("Smile"+side, "ink", p(.043*s, -.403, .188+.009*s),
-                       (.089*h, .017*h, .014*h), .16, s*.19+.16)
-        self.loft("Nose", "skin", [(z+h*.262, h*.034, h*.032, 0, -h*.415),
-                                    (z+h*.284, h*.029, h*.036, 0, -h*.432),
-                                    (z+h*.363, h*.013, h*.013, 0, -h*.406)], 6)
+
+            # Compact, realistic human eyes & eyebrows (no anime oversized eyes)
+            decal("Eye", "ink", 1, [(.085, .515), (.135, .492), (.215, .495), (.235, .515), (.180, .534), (.110, .532)])
+            decal("Eye.White", "cream", 2, [(.098, .514), (.138, .498), (.205, .500), (.218, .514), (.175, .528), (.115, .526)])
+            decal("Eye.Iris", "ink", 3, [(.132, .514), (.146, .499), (.172, .499), (.184, .514), (.170, .527), (.145, .527)])
+            decal("Brow", "ink", 1, [(.068, .568), (.145, .586), (.242, .576), (.246, .592), (.146, .604), (.068, .584)])
+            self.block("Smile"+side, "ink", p(.042*s, -.348, .218), (.072*h, .012*h, .010*h), .2)
+
+        # Realistic nose bridge & tip
+        self.loft("Nose", "skin", [
+            (z+h*.315, h*.036, h*.040, 0, -h*.382),
+            (z+h*.365, h*.028, h*.046, 0, -h*.405),
+            (z+h*.505, h*.018, h*.022, 0, -h*.372)], 8)
+
         self.hair()
         if self.acc["conicalHat"]:
             self.hat()
 
     def hair(self) -> None:
-        """Faceted hair cap, sideburns, asymmetric fringe and swept locks."""
+        """Clean modern athletic short footballer haircuts (no anime spikes) reaching exact z = self.h."""
         h, z = self.head, self.chin
-        def row(t: float, r: float, x: float = 0, y: float = 0) -> Ring:
-            return z+h*t, r*h, r*h*.925, x*h, y*h
-        short = self.role == "defender"
-        cap = self.acc["conicalHat"]
-        self.loft("Hair", "ink", [row(.62, .47), row(.765, .505), row(.865, .417, .035),
-                                  row(.947, .274, .068), row(1, .086, .126)], 16, .78)
-        self.loft("Nape", "ink", [row(.195,.16,0,.205), row(.39,.302,0,.195),
-                                  row(.65,.394,0,.123), row(.79,.366,0,.107)], 12)
+        def row(t: float, rx: float, ry: float, x: float = 0, y: float = .008) -> Ring:
+            return z + h*t, rx*h, ry*h, x*h, y*h
+
+        # Distinct clean realistic pro cuts per role, all reaching t = 1.000 exactly
+        if self.role == "defender":
+            # Crisp short buzz / high-fade cut
+            self.loft("Hair", "ink", [
+                row(.64, .354, .398, 0, .010),
+                row(.78, .356, .398, 0, .010),
+                row(.90, .312, .352, 0, .010),
+                row(.97, .215, .248, 0, .010),
+                row(1.00, .095, .112, 0, .008),
+            ], 22, .88)
+        elif self.role == "goalkeeper":
+            # Classic neatly swept-back athletic cut
+            self.loft("Hair", "ink", [
+                row(.60, .358, .404, 0, .014),
+                row(.76, .368, .414, 0, .018),
+                row(.89, .332, .378, 0, .022),
+                row(.965, .238, .275, 0, .024),
+                row(1.00, .110, .130, 0, .022),
+            ], 22, .85)
+        else:
+            # Modern FC Online textured crop / tapered fade (striker)
+            self.loft("Hair", "ink", [
+                row(.62, .356, .402, 0, .008),
+                row(.77, .368, .414, 0, .004),
+                row(.89, .335, .382, .006, -.004),
+                row(.965, .242, .282, .008, -.008),
+                row(1.00, .118, .142, .008, -.010),
+            ], 22, .84)
+
+        # Smooth tapered nape & neat athletic sideburns
+        self.loft("Nape", "ink", [
+            row(.26, .185, .120, 0, .245),
+            row(.44, .268, .165, 0, .245),
+            row(.64, .325, .215, 0, .185),
+            row(.78, .315, .220, 0, .145),
+        ], 16, .88)
         for side in [-1, 1]:
-            self.loft("Sideburn", "ink", [row(.284,.008,side*.438,-.152),
-                      row(.54,.104,side*.408,-.19),row(.747,.116,side*.387,-.12)], 7)
-            # Clumps sweep back in profile and break up the silhouette at the temples.
-            for i in range(4):
-                t = .32 + i*.128
-                sweep = .08 if short or cap else .19
-                x = side*(.243 + .04*(i%2))
-                self.loft("Quiff", "ink", [
-                    row(t,.055,x,.21), row(t+.092,.169,x,.269),
-                    row(t+.154,.116,x+side*.092,.392),
-                    row(t+.197,.005,x+side*sweep,.505+sweep)], 7)
-            if not cap:
-                for j in range(3):
-                    self.loft("Quiff", "ink", [
-                        row(.49+j*.09,.138,side*.342,.103-j*.094),
-                        row(.595+j*.09,.115,side*.414,.167-j*.087),
-                        row(.683+j*.115,.004,side*(.571+.053*(j%2)),.293-j*.08)], 6)
-        for i, x in enumerate([-.405,-.29,-.164,-.008,.125,.255,.386]):
-            bottom = [.429,.578,.498,.392,.546,.508,.423][i] + (.115 if short else 0)
-            depth = -.438 + x*x*.61
-            self.loft("Fringe", "ink", [
-                row(bottom,.006,x-.059,depth-.057), row(bottom+.132,.081,x,depth-.024),
-                row(.793,.136,x+.061,depth+.023), row(.88,.103,x+.098,depth+.131)], 7)
-        if not cap:
-            for i in range(4):
-                x = -.31+i*.171
-                self.loft("Quiff", "ink", [row(.728,.164,x,-.161),
-                    row(.849,.149,x+.043,-.244), row(.923,.078,x+.135,-.215),
-                    row(1-.039*(i%2),.004,x+.264,-.153)], 7)
-            if short:
-                self.loft("Hair.Band", "red", [row(.621,.515,0,-.025),
-                          row(.703,.527,0,-.026)], 20, .716)
+            self.loft("Sideburn", "ink", [
+                row(.42, .024, .036, side*.336, -.072),
+                row(.56, .042, .062, side*.338, -.068),
+                row(.70, .056, .085, side*.332, -.055),
+            ], 10, .86)
 
     def hat(self) -> None:
-        """Conical straw hat with a shallow rolled rim and contrasting rings."""
+        """Optional conical hat (unused in Volta presets)."""
         h = self.head
-        base = self.chin+h*.708
+        base = self.chin + h * .708
         def ring(t: float, r: float) -> Ring:
-            return base+t*h, h*r, h*r, 0, 0
-        self.loft("NonLa", "gold", [ring(0, .76), ring(.027, .78),
-                                    ring(.479, .056), ring(.49, .022)], 32)
-        for t, r in [(.018, .785), (.105, .66), (.21, .49), (.308, .333)]:
-            self.loft("NonLa.Weave", "cream", [ring(t, r), ring(t+.013, r-.012)], 32)
-        self.loft("NonLa.Cap", "red", [ring(.459, .091), ring(.498, .027)], 16)
+            return base + t*h, h*r, h*r, 0, 0
+        self.loft("NonLa", "gold", [ring(0, .76), ring(.027, .78), ring(.479, .056), ring(.49, .022)], 24)
 
     def save(self, out: Path, animations: dict) -> dict:
-        """Save editable parts, then merge by material for a six-draw-call preview."""
+        """Save editable parts, then merge by material for a compact skinned GLB."""
         self.torso()
         self.face()
         bpy.context.view_layer.update()
         points = [v.co for obj in self.parts if not obj.name.startswith("NonLa") for v in obj.data.vertices]
         if abs(min(p.z for p in points)) > 1e-5 or abs(max(p.z for p in points)-self.h) > 1e-5:
-            raise ValueError("Player height or sole contact is incorrect")
+            raise ValueError(f"Player height or sole contact is incorrect: min={min(p.z for p in points):.6f} max={max(p.z for p in points):.6f} target={self.h:.6f}")
         scene = bpy.context.scene
         scene["character"] = json.dumps(self.data, ensure_ascii=False)
         armature, stats = rig.bind(self)
         armature["binding"] = json.dumps(stats)
-        # glTF keeps joint origins only. Store real lengths to draw the free endpoints.
         armature["tips"] = {b.name: b.length for b in armature.data.bones
                             if not b.children and b.use_deform}
         motion.bake(self, armature, animations)

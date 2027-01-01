@@ -59,24 +59,33 @@ test('solo Volta Live 5v5 match: clean broadcast HUD, zero anime/bloat UI, Esc 4
   await page.waitForTimeout(1200)
   await expect(page.locator('#clock-time')).toHaveText(pausedClock)
 
-  // Toggle FO4 <-> WASD and Audio and verify persistence
-  await expect(page.locator('#toggle-scheme')).toContainText('FO4')
-  await page.locator('#toggle-scheme').click()
-  await expect(page.locator('#toggle-scheme')).toContainText('WASD')
-  await page.locator('#toggle-audio').click()
-  await expect(page.locator('#toggle-audio')).toContainText('Tắt')
+  // Toggle FC Online 4 settings (WASD, Audio, Pass/Shot Assist, Auto Switch, Overhead Bar) & verify persistence
+  await expect(page.locator('#set-wasd [data-value="false"]')).toHaveClass(/active/)
+  await page.locator('#set-wasd [data-value="true"]').click()
+  await page.locator('#set-pass [data-value="semi"]').click()
+  await page.locator('#set-shot [data-value="semi"]').click()
+  await page.locator('#set-switch [data-value="manual"]').click()
+  await page.locator('#set-bar [data-value="false"]').click()
+  await page.locator('#set-audio [data-value="false"]').click()
+  await expect(page.locator('#set-wasd [data-value="true"]')).toHaveClass(/active/)
+  await expect(page.locator('#set-audio [data-value="false"]')).toHaveClass(/active/)
+  await page.screenshot({ path: testInfo.outputPath('volta-pause-settings.png') })
   await page.locator('#resume').click()
   await expect(dialog).toBeHidden()
 
-  // Reload and confirm WASD & audio preference persisted
+  // Reload and confirm all FC Online 4 preferences persisted in IndexedDB
   await page.reload()
   await expect(page.locator('#game')).toBeVisible({ timeout: 25000 })
   await page.keyboard.press('Escape')
-  await expect(page.locator('#toggle-scheme')).toContainText('WASD')
-  await expect(page.locator('#toggle-audio')).toContainText('Tắt')
+  await expect(page.locator('#set-wasd [data-value="true"]')).toHaveClass(/active/)
+  await expect(page.locator('#set-pass [data-value="semi"]')).toHaveClass(/active/)
+  await expect(page.locator('#set-shot [data-value="semi"]')).toHaveClass(/active/)
+  await expect(page.locator('#set-switch [data-value="manual"]')).toHaveClass(/active/)
+  await expect(page.locator('#set-bar [data-value="false"]')).toHaveClass(/active/)
+  await expect(page.locator('#set-audio [data-value="false"]')).toHaveClass(/active/)
 
   // Reset scheme & rematch
-  await page.locator('#toggle-scheme').click()
+  await page.locator('#set-wasd [data-value="false"]').click()
   await page.locator('#rematch').click()
   await expect(dialog).toBeHidden()
   await expect(page.locator('#home-score')).toHaveText('0')

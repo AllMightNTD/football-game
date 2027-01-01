@@ -4,10 +4,10 @@ import { barKindFor, begin, blockedBy, cancelPowerBar, interrupt, isPassBarKind,
 import { activateTeamwork, addTeamwork, stepTeamwork, teamworkBoost } from './teamwork.ts'
 import { boundary, foul, restartCommand, touch, type SetPiece } from './futsal.ts'
 import { distribute, keeper, saveAttempt, updateKeeper, type Keeper } from './keeper.ts'
-import { ASSIST, DRIBBLE, KICKOFF, POWER_BAR, SHOT_AIM, TEAMWORK, draw, type Difficulty, type PowerBarState, type PowerZone, type ShotBarKind, type TimedGrade } from './tuning.ts'
+import { ASSIST, DRIBBLE, KICKOFF, POWER_BAR, SHOT_AIM, TEAMWORK, draw, type AutoSwitchMode, type Difficulty, type PowerBarState, type PowerZone, type ShotBarKind, type TimedGrade } from './tuning.ts'
 import type { ClipName, Role } from './character.ts'
 import {
-  BALL, DT, END, HZ, OUTFIELD_COUNT, PLAYER, SIDE, TEAM_OUTFIELD, clamp, distance, keeperIndex, origin, pitch, speed, stepBall,
+  BALL, DT, END, HZ, MOUTH, OUTFIELD_COUNT, PLAYER, SIDE, TEAM_OUTFIELD, clamp, distance, keeperIndex, origin, pitch, speed, stepBall,
   type Body, type Football, type Point, type Team,
 } from './physics.ts'
 
@@ -100,6 +100,8 @@ export interface Practice {
   wallTouched: boolean
   lastPasser: number
   lastPassKind?: Pass
+  autoSwitch?: AutoSwitchMode
+  autoSwitchCooldown?: number
 }
 
 // 5v5 Volta diamond: 0..3 Home (DF, LW, RW, ST), 4..7 Away (DF, LW, RW, ST), 8..9 AI Keepers.
@@ -130,17 +132,19 @@ export function practice(role: Role = 'striker', bots = false): Practice {
     charge: 0, bots, started: false, ticks: 0, lastTouch: -1, loose: 0, dribbler: -1,
     kickoffLocked: KICKOFF.enabled, kickoffTakerId: KICKOFF.enabled ? 3 : -1, kickoffTeam: 0, kickoffTimer: 0,
     teamwork: [0, 0], teamworkActive: [0, 0], wallBounceTick: -1, wallTouched: false, lastPasser: -1,
+    autoSwitch: 'auto', autoSwitchCooldown: 0,
   }
 }
 
 export function restart(state: Practice, kickoff: Team = 0) {
-  const { score, ticks, seed, difficulty, selected, teamwork, teamworkActive } = state
+  const { score, ticks, seed, difficulty, selected, teamwork, teamworkActive, autoSwitch } = state
   const taker = kickoff ? 7 : 3
   Object.assign(state, practice(state.players[3]!.role, state.bots), {
-    score, ticks, seed, difficulty, selected, teamwork, teamworkActive,
+    score, ticks, seed, difficulty, selected, teamwork, teamworkActive, autoSwitch,
     impact: undefined, release: undefined, setPiece: undefined, effect: undefined, scorer: undefined,
     kickoffLocked: KICKOFF.enabled, kickoffTakerId: KICKOFF.enabled ? taker : -1,
     kickoffTeam: kickoff, kickoffTimer: 0, wallBounceTick: -1, wallTouched: false, lastPasser: -1, lastPassKind: undefined,
+    autoSwitchCooldown: 0,
   })
   if (kickoff === 1) {
     // Rotate Home ST (3) and Away ST (7) so Away takes kickoff while goals stay fixed.
@@ -336,6 +340,10 @@ export function planPass(s: Practice,index:number,kind:Pass,aim?:Point,local=fal
   if (g !== undefined && aim && (aim.x || aim.z) && !assisted?.receiver && !isCross && !isThrough) {
     power = kind === 'drivenPass' ? 13 + 16 * g : 9 + 15.5 * g
   }
+  // Volta sidewall bank passes travel a longer triangle and lose pace on rebound.
+  if (assisted?.receiver?.wallBank) {
+    power = Math.min(POWER_BAR.profiles[kind].maxPower, power * 1.28)
+  }
   const direction = assisted?.direction ?? d
   const spin = kind === 'earlyCross'
     ? (p.z >= 0 ? -1 : 1) * (direction.x < 0 ? -1 : 1) * (9 + 6 * (g ?? .6))
@@ -400,36 +408,107 @@ function computer(s: Practice, i: number, chaser: number) {
     return
   }
   let x = p.home.x, z = p.home.z
-  const receive=s.effect?.receiver
-  const incoming=receive && s.effect?.team===p.team && s.ticks<=receive.until
+  const receive = s.effect?.receiver
+  const incoming = receive && s.effect?.team === p.team && s.ticks <= receive.until
   const pressing = s.pressMate === i
   const overlapping = p.overlapRun > 0
-  if (incoming && receive.slot===i && !p.recovery) {
-    x=receive.x
-    z=receive.z
+  const ownPossession = s.dribbler >= 0 && s.players[s.dribbler]!.team === p.team
+  const roleIdx = i % TEAM_OUTFIELD
+  if (incoming && receive.slot === i && !p.recovery) {
+    x = receive.x
+    z = receive.z
   } else if (overlapping && !p.recovery) {
     x = clamp(p.x + sign * 12, -END + 3, END - 3)
     z = clamp(p.home.z * .85, -SIDE + 2.5, SIDE - 2.5)
   } else if ((pressing || (!incoming && i === chaser)) && i !== s.kickoffTakerId) {
     x = ball.x
     z = ball.z
+  } else if (ownPossession) {
+    // Authentic FC Online off-ball support runs: stretch width on wings, create pass lanes, hold DF cover.
+    const shift = [-6.5, 4.5, 4.5, 9.5][roleIdx]!
+    const wingSign = roleIdx === 1 ? -1 : roleIdx === 2 ? 1 : 0
+    const laneZ = wingSign
+      ? wingSign * (Math.abs(ball.z) < 4 ? 7.8 : ball.z * wingSign > 0 ? 9.2 : 4.2)
+      : roleIdx === 3 ? clamp(-ball.z * .35, -3.5, 3.5) : clamp(ball.z * .3, -3, 3)
+    x = clamp(ball.x + shift * sign, -END + 3.5, END - 3.0)
+    z = clamp(p.team ? -laneZ : laneZ, -SIDE + 2.2, SIDE - 2.2)
   } else {
-    // Role shifts for 4 outfield players: DF (-7.5), LW (+1.5), RW (+1.5), ST (+7.5)
-    const shift=[-7.5, 1.5, 1.5, 7.5][i % TEAM_OUTFIELD]!
-    const laneZ=[0, -6.2, 6.2, 0][i % TEAM_OUTFIELD]!
-    x = clamp(ball.x + shift*sign, -END + 3.5, END - 3.5)
-    z = clamp(ball.z*.42 + (p.team ? -laneZ : laneZ), -SIDE + 2.2, SIDE - 2.2)
+    const shift = [-8.0, 0.5, 0.5, 6.0][roleIdx]!
+    const laneZ = [0, -5.8, 5.8, 0][roleIdx]!
+    x = clamp(ball.x + shift * sign, -END + 3.5, END - 3.5)
+    z = clamp(ball.z * .42 + (p.team ? -laneZ : laneZ), -SIDE + 2.2, SIDE - 2.2)
   }
   const delta = unit(x - p.x, z - p.z)
-  const receiving=incoming && receive.slot===i
-  const factor = Math.min(receiving || overlapping || pressing ? 1 : i === chaser ? .92 : .67, Math.hypot(x - p.x, z - p.z))
-  move(p, { x: delta.x * factor, z: delta.z * factor }, !!(receiving || overlapping || pressing), false, undefined, teamworkBoost(s, p.team))
+  const receiving = incoming && receive.slot === i
+  const factor = Math.min(receiving || overlapping || pressing ? 1 : i === chaser ? .92 : .72, Math.hypot(x - p.x, z - p.z))
+  move(p, { x: delta.x * factor, z: delta.z * factor }, !!(receiving || overlapping || pressing || ownPossession), false, undefined, teamworkBoost(s, p.team))
   if (!p.recovery) p.facing = overlapping ? delta : unit(ball.x - p.x, ball.z - p.z)
-  if (s.heldBy<0 && i!==s.kickoffTakerId && distance(p, ball) < 1.05 && !s.loose && !p.recovery && inReach(p,ball) && s.dribbler<0) {
-    const dir = unit(sign * END - p.x, (draw(s)*2-1)*2.4 - p.z)
-    begin(p,ball,(ball.y??0)>.42?'volley':'instep',dir)
-    p.swing!.cpu=Math.abs(p.x-sign*END)<18?20:13
-    p.swing!.controlled=speed(ball)<10 && p.swing!.kind!=='volley'
+
+  // Intelligent on-ball Volta bot: shoot in scoring range, pass to open teammates, or dribble into space.
+  if (s.heldBy < 0 && i !== s.kickoffTakerId && distance(p, ball) < 1.15 && !s.loose && !p.recovery && inReach(p, ball) && (s.dribbler < 0 || s.dribbler === i)) {
+    const goalX = sign * END
+    const distGoal = Math.hypot(goalX - p.x, p.z)
+    const opponents = s.players.slice(0, OUTFIELD_COUNT).filter(o => o.team !== p.team)
+    const nearestOpp = Math.min(...opponents.map(o => distance(o, p)))
+    const shotBlocked = opponents.some(o => {
+      const toG = unit(goalX - p.x, -p.z)
+      const relX = o.x - p.x, relZ = o.z - p.z
+      const proj = relX * toG.x + relZ * toG.z
+      return proj > 0 && proj < 3.0 && Math.abs(-relX * toG.z + relZ * toG.x) < 1.05
+    })
+
+    // 1. Clean finish inside Volta scoring range
+    if (distGoal < 14.5 && !shotBlocked) {
+      const gk = s.players[keeperIndex(p.team ? 0 : 1)]!
+      const targetZ = Math.abs(gk.z) > .35 ? -Math.sign(gk.z) * (MOUTH - .75) : (draw(s) * 2 - 1) * (MOUTH - .85)
+      const dir = unit(goalX - p.x, targetZ - p.z)
+      begin(p, ball, (ball.y ?? 0) > .42 ? 'volley' : 'instep', dir)
+      p.swing!.cpu = distGoal < 9 ? 22 : 25
+      p.swing!.controlled = speed(ball) < 10 && p.swing!.kind !== 'volley'
+      return
+    }
+
+    // 2. Find an open teammate ahead (or safe outlet when pressed)
+    const mates = s.players.slice(0, OUTFIELD_COUNT)
+      .map((m, slot) => ({ m, slot }))
+      .filter(({ m, slot }) => m.team === p.team && slot !== i && !m.recovery && !m.swing)
+      .map(({ m, slot }) => {
+        const forwardGain = (m.x - p.x) * sign
+        const dMate = distance(m, p)
+        const blocked = opponents.some(o => {
+          const dx = m.x - p.x, dz = m.z - p.z
+          const t = ((o.x - p.x) * dx + (o.z - p.z) * dz) / (dx * dx + dz * dz || 1)
+          return t > .08 && t < .92 && Math.hypot(p.x + dx * t - o.x, p.z + dz * t - o.z) < 1.05
+        })
+        const score = forwardGain * 1.4 - dMate * .25 + (slot === s.selected ? 4.5 : 0) - (blocked ? 25 : 0)
+        return { m, slot, forwardGain, dMate, blocked, score }
+      })
+      .sort((a, b) => b.score - a.score)
+
+    const bestMate = mates[0]
+    if (bestMate && !bestMate.blocked && (nearestOpp < 3.2 || bestMate.forwardGain > 3.5)) {
+      const aimDir = unit(bestMate.m.x - p.x, bestMate.m.z - p.z)
+      const passType: Pass = bestMate.forwardGain > 7.5 && bestMate.dMate > 6 ? 'through' : 'pass'
+      p.facing = aimDir
+      if (passToMate(s, i, false, passType, { ...neutral(), aim: aimDir, pass: true }, false, .45)) return
+    }
+
+    // 3. Otherwise dribble purposefully toward goal & open lane instead of blind punting
+    if ((ball.y ?? 0) < .42 && speed(ball) < 11) {
+      const dodgeZ = opponents.reduce((acc, o) => {
+        const d = distance(o, p)
+        if (d < 3.5 && (o.x - p.x) * sign > 0) return acc + (p.z >= o.z ? 1 : -1) * (3.5 - d)
+        return acc
+      }, 0)
+      const carryDir = unit(goalX - p.x, clamp(dodgeZ * 2.2 - p.z * .25, -4, 4))
+      p.facing = carryDir
+      move(p, carryDir, nearestOpp > 3.2, nearestOpp < 2.2, undefined, teamworkBoost(s, p.team))
+      touch(s, i)
+      carry(p, ball, nearestOpp < 2.2, nearestOpp > 3.2)
+      s.dribbler = i
+      s.effect = undefined
+      return
+    }
   }
 }
 
@@ -515,16 +594,38 @@ export function selectClosestHome(s: Practice) {
   return candidates[0] ?? s.selected
 }
 
+/** Auto-switch in solo mode when opponent controls the ball or on loose balls, like FC Online 4. */
+export function maybeAutoSwitch(s: Practice, input: Controls) {
+  if (s.autoSwitchCooldown && s.autoSwitchCooldown > 0) s.autoSwitchCooldown--
+  if (s.autoSwitch !== 'auto' || !s.bots || s.pause || s.setPiece || s.kickoffLocked || s.heldBy >= 0) return
+  if (s.autoSwitchCooldown && s.autoSwitchCooldown > 0) return
+  const current = s.players[s.selected]!
+  if (current.swing || current.barState === 'charging' || input.charging) return
+  // Never switch away while Team 0 is actively dribbling
+  if (s.dribbler >= 0 && s.dribbler < TEAM_OUTFIELD) return
+  const curDist = distance(current, s.ball)
+  const closest = selectClosestHome(s)
+  const bestDist = distance(s.players[closest]!, s.ball)
+  if (closest !== s.selected && bestDist + 3.2 < curDist) {
+    cancelPowerBar(current, false)
+    s.selected = closest
+    s.autoSwitchCooldown = 36
+  }
+}
+
 /** The same fixed step runs on solo Volta matches and on the multiplayer host. */
 export function stepPractice(s: Practice, input: Controls) {
   if (input.change && !s.pause && !s.setPiece) {
     const cancelled=s.players[s.selected]!.barState==='charging' || input.charging
     cancelPowerBar(s.players[s.selected]!, false)
     s.selected = selectClosestHome(s)
+    s.autoSwitchCooldown = 36
     if(cancelled) {
       s.players[s.selected]!.barCancelled=true
       input={...input,charging:true,shoot:false,action:undefined}
     }
+  } else {
+    maybeAutoSwitch(s, input)
   }
   // The AI must be able to take the first touch, including after a goal or a reset.
   if (s.bots || input.x || input.z || input.shoot || input.pass || input.charging || input.action || input.press) s.started = true

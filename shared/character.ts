@@ -25,7 +25,7 @@ const body = z.strictObject({
   height: z.number().min(1.4).max(2.1),
   shoulderWidth: z.number().min(0.32).max(0.62),
   legLength: z.number().min(0.54).max(1.08),
-  headRatio: z.number().min(0.18).max(0.27),
+  headRatio: z.number().min(0.12).max(0.27),
 }).refine(b => b.legLength >= b.height * 0.39 && b.legLength <= b.height * 0.49
   && b.legLength / b.height + b.headRatio <= 0.72,
 { message: 'Tỉ lệ chân và đầu không để đủ chỗ cho thân áo.' })

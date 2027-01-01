@@ -5,6 +5,7 @@ import { LanSession } from './sync.ts'
 import { icon } from './icons.ts'
 import { clickSound } from './hud.ts'
 import { readProfile, saveProfile } from './profile.ts'
+import { mountSettings } from './settingsPanel.ts'
 import { LobbyLink } from './socket.ts'
 
 const template = `
@@ -14,7 +15,12 @@ const template = `
       <strong></strong>
       ${icon('edit')}
     </button>
-    <span id="conn-note" role="status" hidden></span>
+    <div class="top-right">
+      <span id="conn-note" role="status" hidden></span>
+      <button id="open-settings" class="ghost-btn" aria-label="Cài đặt FC Online">
+        ${icon('settings')} Cài đặt
+      </button>
+    </div>
   </header>
   <main class="stage">
     <section id="home">
@@ -192,7 +198,17 @@ export async function showLobby(root: HTMLElement) {
     if (submit) submit.disabled = !connected || pending
   }
 
+  function openSettings() {
+    modal('Cài đặt FC Online', '')
+    dialog.classList.add('modal-wide')
+    mountSettings(content, profile, patch => {
+      if (profile.audio) clickSound()
+      void saveProfile(patch)
+    })
+  }
+
   function openForm(code?: string) {
+    dialog.classList.remove('modal-wide')
     const joining = code !== undefined
     modal(joining ? 'Vào phòng 5v5' : 'Tên cầu thủ', `
       <form>
@@ -366,6 +382,7 @@ export async function showLobby(root: HTMLElement) {
 
   button('close').onclick = () => dialog.close()
   button('profile').onclick = () => openForm()
+  button('open-settings').onclick = () => openSettings()
   button('create').onclick = () => {
     if (profile.audio) clickSound()
     pending = link.send({ type: 'create', name: profile.name })

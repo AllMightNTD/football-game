@@ -1,6 +1,6 @@
 {
-  "builtAt": "2026-12-30T18:15:17.119Z",
-  "specHash": "59c52327ce78d1c34ea209ff3f7d64be01c81285c9c4f8c59dced446619a47b8",
+  "builtAt": "2027-01-01T19:06:18.286Z",
+  "specHash": "f9156c9e7a1ed0b3322639b05532c1a1bd20ff85ed7edf91dfd89ba067c30def",
   "animations": {
     "fps": 24,
     "clips": {
@@ -42,29 +42,29 @@
     {
       "role": "goalkeeper",
       "bodyType": {
-        "height": 1.82,
+        "height": 1.88,
         "shoulderWidth": 0.48,
-        "legLength": 0.84,
-        "headRatio": 0.235
+        "legLength": 0.9,
+        "headRatio": 0.14
       },
       "outfit": {
         "shirt": "tee",
         "shirtColor": "jade",
         "pants": "shorts",
         "pantsColor": "ink",
-        "trim": "gold"
+        "trim": "cream"
       },
       "accessories": {
-        "conicalHat": true,
+        "conicalHat": false,
         "scarf": false,
         "sandals": false,
         "wristband": false,
         "gloves": true
       },
       "team": {
-        "color": "red",
+        "color": "jade",
         "number": 1,
-        "displayName": "Long Biên"
+        "displayName": "GK 1"
       },
       "skills": [
         "diveTackle",
@@ -72,54 +72,54 @@
       ],
       "bones": 23,
       "clips": 8,
-      "sha256": "370c436d6b2bdb5f51c327e3e551274b2169ef80dbaa1efa262c80121a285c6f",
-      "bytes": 145644,
-      "triangles": 8252
+      "sha256": "7df65767fb4c4f158bbd396703d9a9af0b6f7345c13218a289e93cd5c464972c",
+      "bytes": 130232,
+      "triangles": 6816
     },
     {
       "role": "defender",
       "bodyType": {
-        "height": 1.73,
-        "shoulderWidth": 0.5,
-        "legLength": 0.75,
-        "headRatio": 0.245
+        "height": 1.83,
+        "shoulderWidth": 0.47,
+        "legLength": 0.88,
+        "headRatio": 0.142
       },
       "outfit": {
-        "shirt": "tank",
-        "shirtColor": "gold",
-        "pants": "cropped",
+        "shirt": "tee",
+        "shirtColor": "red",
+        "pants": "shorts",
         "pantsColor": "ink",
-        "trim": "jade"
+        "trim": "cream"
       },
       "accessories": {
         "conicalHat": false,
-        "scarf": true,
-        "sandals": true,
-        "wristband": true,
+        "scarf": false,
+        "sandals": false,
+        "wristband": false,
         "gloves": false
       },
       "team": {
         "color": "red",
-        "number": 5,
-        "displayName": "Ba Đình"
+        "number": 4,
+        "displayName": "DF 4"
       },
       "skills": [
         "dribbleMagnet",
         "diveTackle"
       ],
-      "bones": 24,
+      "bones": 23,
       "clips": 8,
-      "sha256": "9914c323cade4244b8a6806919d0932470b41c1bc4d645129bfe4e3f34b7750e",
-      "bytes": 149652,
-      "triangles": 7724
+      "sha256": "626dc8fe897f7a73cdaf4aeed1e6bd63d185e45cf61657d27790cc1f1c5059d2",
+      "bytes": 128488,
+      "triangles": 6768
     },
     {
       "role": "striker",
       "bodyType": {
-        "height": 1.65,
-        "shoulderWidth": 0.41,
-        "legLength": 0.77,
-        "headRatio": 0.248
+        "height": 1.78,
+        "shoulderWidth": 0.44,
+        "legLength": 0.85,
+        "headRatio": 0.145
       },
       "outfit": {
         "shirt": "tee",
@@ -137,8 +137,8 @@
       },
       "team": {
         "color": "red",
-        "number": 10,
-        "displayName": "Hồ Tây"
+        "number": 9,
+        "displayName": "ST 9"
       },
       "skills": [
         "powerShot",
@@ -147,9 +147,9 @@
       ],
       "bones": 23,
       "clips": 8,
-      "sha256": "f959541a27255a7276a75c0feef8c0039d335294765801d54839ce7490d2f14e",
-      "bytes": 142656,
-      "triangles": 8188
+      "sha256": "0865baf225f0f00d59c3a82bc9d2bec3c88aaa8119273cc0a235c8b4b387b7ec",
+      "bytes": 129576,
+      "triangles": 6968
     }
   ]
 }

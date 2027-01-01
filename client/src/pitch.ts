@@ -193,7 +193,7 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
     cached = false
   }
 
-  function render(dt: number, room?: { players: Pick<RoomState['players'][number], 'slot' | 'name' | 'online'>[] }) {
+  function render(dt: number, room?: { players: Pick<RoomState['players'][number], 'slot' | 'name' | 'online'>[] }, showOverheadBar = true) {
     renderer.info.reset()
     if (width !== canvas.clientWidth || height !== canvas.clientHeight) resize()
     const p = state.players[state.selected]!
@@ -297,7 +297,7 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
     ctx.fill()
 
     // Subtle overhead 4-bar power gauge while actively charging a shot or pass
-    const charging = p.barState === 'charging' && p.charge >= POWER_BAR.showThreshold && !!p.barKind
+    const charging = showOverheadBar && p.barState === 'charging' && p.charge >= POWER_BAR.showThreshold && !!p.barKind
     if (charging) {
       const g = clamp(p.barValue, 0, 1)
       const isPass = isPassBarKind(p.barKind) || p.barKind === 'keeperThrow' || p.barKind === 'keeperPunt'

@@ -256,17 +256,18 @@
   transform-origin: left;
 }
 
-/* Minimalist Esc Pause Menu (4 options) */
+/* FC Online 4 Esc Pause & Settings Menu */
 dialog.pause-modal {
-  width: min(320px, 90vw);
+  width: min(460px, 94vw);
   padding: 22px;
   border-radius: 8px;
   background: #121824;
   border: 1px solid rgba(255, 255, 255, .15);
   color: #f3f6fa;
 }
-dialog.pause-modal::backdrop { background: rgba(6, 10, 18, .72); }
+dialog.pause-modal::backdrop { background: rgba(6, 10, 18, .76); }
 dialog.pause-modal h2 { font-size: 18px; font-weight: 900; margin-bottom: 14px; text-align: center; }
-.pause-list { display: grid; gap: 9px; }
-.pause-list button { width: 100%; height: 42px; border-radius: 5px; font-size: 14px; }
-.pause-list .danger { color: #ff8787; }
+#pause-settings { margin-bottom: 16px; }
+.pause-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 9px; }
+.pause-actions button { width: 100%; height: 42px; border-radius: 5px; font-size: 14px; }
+.pause-actions .danger { color: #ff8787; }

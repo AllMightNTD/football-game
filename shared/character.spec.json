@@ -14,36 +14,36 @@
     }
   },
   "palette": {
-    "ink": "#172335",
-    "cream": "#FFF4DB",
-    "skin": "#FFBA87",
-    "red": "#EB352D",
-    "jade": "#00896B",
-    "gold": "#FFBD32"
+    "ink": "#161b26",
+    "cream": "#f4f6f9",
+    "skin": "#dda882",
+    "red": "#d62828",
+    "jade": "#159a50",
+    "gold": "#e5a91f"
   },
   "presets": [
     {
       "role": "goalkeeper",
-      "bodyType": { "height": 1.82, "shoulderWidth": 0.48, "legLength": 0.84, "headRatio": 0.235 },
-      "outfit": { "shirt": "tee", "shirtColor": "jade", "pants": "shorts", "pantsColor": "ink", "trim": "gold" },
-      "accessories": { "conicalHat": true, "scarf": false, "sandals": false, "wristband": false, "gloves": true },
-      "team": { "color": "red", "number": 1, "displayName": "Long Biên" },
+      "bodyType": { "height": 1.88, "shoulderWidth": 0.48, "legLength": 0.90, "headRatio": 0.140 },
+      "outfit": { "shirt": "tee", "shirtColor": "jade", "pants": "shorts", "pantsColor": "ink", "trim": "cream" },
+      "accessories": { "conicalHat": false, "scarf": false, "sandals": false, "wristband": false, "gloves": true },
+      "team": { "color": "jade", "number": 1, "displayName": "GK 1" },
       "skills": ["diveTackle", "speedBurst"]
     },
     {
       "role": "defender",
-      "bodyType": { "height": 1.73, "shoulderWidth": 0.50, "legLength": 0.75, "headRatio": 0.245 },
-      "outfit": { "shirt": "tank", "shirtColor": "gold", "pants": "cropped", "pantsColor": "ink", "trim": "jade" },
-      "accessories": { "conicalHat": false, "scarf": true, "sandals": true, "wristband": true, "gloves": false },
-      "team": { "color": "red", "number": 5, "displayName": "Ba Đình" },
+      "bodyType": { "height": 1.83, "shoulderWidth": 0.47, "legLength": 0.88, "headRatio": 0.142 },
+      "outfit": { "shirt": "tee", "shirtColor": "red", "pants": "shorts", "pantsColor": "ink", "trim": "cream" },
+      "accessories": { "conicalHat": false, "scarf": false, "sandals": false, "wristband": false, "gloves": false },
+      "team": { "color": "red", "number": 4, "displayName": "DF 4" },
       "skills": ["dribbleMagnet", "diveTackle"]
     },
     {
       "role": "striker",
-      "bodyType": { "height": 1.65, "shoulderWidth": 0.41, "legLength": 0.77, "headRatio": 0.248 },
+      "bodyType": { "height": 1.78, "shoulderWidth": 0.44, "legLength": 0.85, "headRatio": 0.145 },
       "outfit": { "shirt": "tee", "shirtColor": "red", "pants": "shorts", "pantsColor": "ink", "trim": "cream" },
       "accessories": { "conicalHat": false, "scarf": false, "sandals": false, "wristband": true, "gloves": false },
-      "team": { "color": "red", "number": 10, "displayName": "Hồ Tây" },
+      "team": { "color": "red", "number": 9, "displayName": "ST 9" },
       "skills": ["powerShot", "speedBurst", "dribbleMagnet"]
     }
   ]
