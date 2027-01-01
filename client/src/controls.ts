@@ -182,6 +182,7 @@ export function keyboard(state: Practice, lan: boolean, wasd = false) {
   return {
     codes,
     key,
+    aim,
     down,
     up,
     sample,

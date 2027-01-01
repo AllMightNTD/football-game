@@ -1,4 +1,4 @@
-import { AREA_RADIUS, BALL, END, HZ, SIDE, TEAM_OUTFIELD, clamp, distance, keeperIndex, origin, type Point, type Team } from './physics.ts'
+import { AREA_RADIUS, BALL, END, HZ, MOUTH, SIDE, TEAM_OUTFIELD, clamp, distance, keeperIndex, origin, pitch, type Point, type Team } from './physics.ts'
 import { POWER_BAR } from './tuning.ts'
 import { cancelPowerBar, zoneFor } from './shots.ts'
 import { hold, inArea, ownEnd } from './keeper.ts'
@@ -72,10 +72,11 @@ export function goalClearance(s: Practice, team: Team) {
   hold(s, team)
 }
 
-/** Safety clamp only — enclosed Volta walls rebound all balls in stepBall. */
+/** Safety clamp only — enclosed Volta walls rebound all balls in stepBall; never block the goal mouth. */
 export function boundary(s: Practice) {
   const b = s.ball
-  b.x = clamp(b.x, -END + BALL, END - BALL)
+  const inMouth = Math.abs(b.z) + BALL <= MOUTH - pitch.post && (b.y ?? 0) + 2 * BALL <= pitch.goalHeight - pitch.post
+  if (!inMouth) b.x = clamp(b.x, -END + BALL, END - BALL)
   b.z = clamp(b.z, -SIDE + BALL, SIDE - BALL)
   return false
 }

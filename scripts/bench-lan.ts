@@ -15,7 +15,7 @@ for(let seq=1;seq<=HZ*30;seq++) {
     const t=seq/HZ+i
     host.submit(i,{type:'input',match:host.id,seq,tick:seq,
       dx:Math.cos(t),dz:Math.sin(t),sprint:seq%120<60,shoot:seq%111===0,
-      charging:false,pass:seq%196===0,action:seq===1&&i===2?'power':undefined})
+      charging:false,pass:seq%196===0,action:seq===1&&i===3?'curl':undefined})
   }
   const sample=host.step()
   if (!sample) continue

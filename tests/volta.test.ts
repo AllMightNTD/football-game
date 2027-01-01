@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { BALL, END, HZ, MOUTH, SIDE, origin, pitch, stepBall, TEAM_OUTFIELD, OUTFIELD_COUNT, keeperIndex } from '../shared/physics.ts'
 import { COUNTDOWN, MATCH_DURATION, RESULTS, liveHalf, matchClock, stepMatch } from '../shared/rules.ts'
 import { calls, foul } from '../shared/futsal.ts'
-import { practice } from '../shared/training.ts'
+import { neutral, practice, stepPractice } from '../shared/training.ts'
 
 describe('Volta enclosed cage physics', () => {
   it('exposes 5v5 squad constants and Volta cage dimensions', () => {
@@ -36,6 +36,15 @@ describe('Volta enclosed cage physics', () => {
     let scored: number | undefined
     for (let i = 0; i < 6 && scored === undefined; i++) scored = stepBall(onTarget)
     expect(scored).toBe(0)
+
+    // Regression: a slow rolling shot crossing the goal line through stepPractice must score, never stall at END-BALL
+    const slow = practice('striker', false)
+    slow.kickoffLocked = false; slow.kickoffTakerId = -1
+    for (const slot of [0, 1, 2, 3, 4, 5, 6, 7]) Object.assign(slow.players[slot]!, { x: -18, z: slot })
+    Object.assign(slow.players[keeperIndex(1)]!, { x: END - 1, z: 5 })
+    Object.assign(slow.ball, { x: END - 1.5, z: 0, vx: 8, vz: 0, y: 0, vy: 0 })
+    for (let i = 0; i < 30 && !slow.pause; i++) stepPractice(slow, neutral())
+    expect(slow.score).toEqual([1, 0])
   })
 
   it('rebounds high balls off the upper cage mesh without leaving the pitch', () => {
