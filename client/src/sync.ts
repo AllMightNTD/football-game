@@ -66,7 +66,7 @@ export class LanSession {
     this.seq = frame.seq
     this.history.push({at:performance.now(),seq: frame.seq, controls: { ...input }})
     if (this.history.length > HZ) this.history.shift()
-    if (!this.state.setPiece) predictRunner(this.predicted, input)
+    if (!this.state.setPiece) predictRunner(this.predicted, input, this.state.teamworkActive[this.predicted.team] > 0)
   }
 
   receive(snapshot: Snapshot, at = performance.now()) {
@@ -85,7 +85,7 @@ export class LanSession {
     this.tick = Math.max(this.tick,snapshot.tick)
     this.history = reset ? [] : this.history.filter(entry => entry.seq > ack)
     const next = { ...s.players[this.slot]! }
-    if (!s.setPiece) for (const entry of this.history) predictRunner(next,entry.controls)
+    if (!s.setPiece) for (const entry of this.history) predictRunner(next, entry.controls, s.teamworkActive[next.team] > 0)
     // Preserve the last visual position at reconciliation, then decay the offset over a few frames.
     this.correction.x = reset ? 0 : this.predicted.x + this.correction.x - next.x
     this.correction.z = reset ? 0 : this.predicted.z + this.correction.z - next.z
@@ -101,7 +101,6 @@ export class LanSession {
     this.state.pause = s.pause
     this.state.scorer = s.scorer
     this.state.charge = next.charge
-    this.state.fouls=s.fouls
     this.state.setPiece=s.setPiece
     this.state.impact=s.impact
     this.state.dribbler=s.dribbler
@@ -113,6 +112,11 @@ export class LanSession {
     this.state.kickoffTakerId = s.kickoffTakerId
     this.state.kickoffTeam = s.kickoffTeam
     this.state.kickoffTimer = s.kickoffTimer
+    this.state.teamwork = s.teamwork
+    this.state.teamworkActive = s.teamworkActive
+    this.state.wallBounceTick = s.wallBounceTick
+    this.state.wallTouched = s.wallTouched
+    this.state.lastPasser = s.lastPasser
   }
 
   sample(dt: number, now = performance.now()) {
