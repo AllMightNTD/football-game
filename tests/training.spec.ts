@@ -1,202 +1,85 @@
 import { expect, test } from '@playwright/test'
 
-test('loads a street pitch, moves, powers up, shoots, passes and restarts', async ({ page }, testInfo) => {
+test('solo Volta Live 5v5 match: clean broadcast HUD, zero anime/bloat UI, Esc 4-item pause menu', async ({ page }, testInfo) => {
   test.setTimeout(75000)
   const issues: string[] = []
   const assets = new Set<string>()
-  page.on('pageerror',e => issues.push(e.message))
-  page.on('console',m => {
+  const images: string[] = []
+  page.on('pageerror', e => issues.push(e.message))
+  page.on('console', m => {
     if (m.type() === 'error' || m.text().includes('PropertyBinding')) issues.push(m.text())
   })
-  page.on('response',r => {
+  page.on('response', r => {
     const path = new URL(r.url()).pathname
     if (r.ok() && path.endsWith('.glb')) assets.add(path)
   })
-  await page.goto('/')
-  await page.locator('#sound').click()
-  await page.getByRole('link',{ name: 'Sân tập 3v3' }).click()
-  await expect(page.locator('#game')).toBeVisible({ timeout: 20000 })
-  expect(assets.size).toBe(4)
-  const mode=page.locator('#match-line span:last-child')
-  const bots=page.locator('#bots')
-  await expect(bots).toHaveAttribute('aria-pressed','true')
-  await expect(mode).toHaveText('Đấu với máy')
-  // No keypress or click should be needed to start AI play.
-  await expect(page.locator('.scoreboard time')).not.toHaveText('00:00',{timeout:12000})
-  await bots.click()
-  await expect(bots).toHaveAttribute('aria-pressed','false')
-  await expect(mode).toHaveText('Tập tự do')
-  const player = page.locator('#active-player')
-  await expect(player).toContainText('Hồ Tây')
-  await expect(page.locator('.touch-pad')).toBeHidden()
-  await expect(page.locator('.bindings')).toBeVisible()
-  await page.screenshot({path: testInfo.outputPath('training.png')})
-  await expect(page.locator('.bindings')).toContainText('Chọc khe')
-  await expect(page.locator('#special')).toContainText('R · Tăng tốc')
-  await page.keyboard.press('r')
-  await expect(page.locator('#special span')).toHaveText(/\d\.\d s/)
-  await page.keyboard.down('e')
-  await page.keyboard.down('ArrowUp')
-  await expect(player).toHaveAttribute('data-motion','sprint')
-  await page.keyboard.up('ArrowUp')
-  await page.keyboard.up('e')
-  await page.keyboard.press('b')
-  await expect(player).toHaveAttribute('data-motion','idle')
-  await page.keyboard.down('d')
-  await page.keyboard.press('f')
-  await page.keyboard.up('d')
-  await expect(page.locator('#skills span')).toHaveText(/\d+,?\.?\d* s/,{timeout:12000})
-  await page.keyboard.press('b')
-  await page.keyboard.press('s')
-  await expect(player).not.toContainText('Hồ Tây')
-  await page.getByRole('button',{ name:'Thu xa' }).click()
-  await expect(page.locator('#zoom')).toHaveAccessibleName('Phóng gần')
-  await page.mouse.wheel(0,-120)
-  await expect(page.locator('#zoom')).toHaveAccessibleName('Thu xa')
-  await page.keyboard.press('Escape')
-  await expect(page.locator('.key-list')).toContainText('Cứa lòng')
-  await page.locator('#level').selectOption('hard')
-  await expect(page.locator('#level')).toHaveValue('hard')
-  await page.locator('#special-choice').selectOption('dribbleMagnet')
-  await page.locator('#scheme').selectOption('wasd')
-  await page.locator('#resume').click()
-  await expect(page.locator('.bindings')).toContainText('WASD')
-  await expect(page.locator('#special')).toContainText('Y · Lướt bóng')
-  await page.keyboard.down('w')
-  await expect(player).toHaveAttribute('data-motion','run')
-  await page.keyboard.up('w')
-  const timer=page.locator('.scoreboard time')
-  const pausedAt=await timer.innerText()
-  await bots.click()
-  await expect(bots).toHaveAttribute('aria-pressed','true')
-  await expect(mode).toHaveText('Đấu với máy')
-  await expect(timer).not.toHaveText(pausedAt,{timeout:12000})
-  await page.keyboard.press('c')
-  await expect(player).toContainText('Hồ Tây')
-  await page.keyboard.press('Escape')
-  await expect(page.getByRole('dialog')).toBeVisible()
-  await page.locator('#again').click()
-  await expect(page.getByRole('dialog')).toBeHidden()
-  await expect(page.locator('#reds')).toHaveText('0')
-  await expect(player).toContainText('Hồ Tây')
-  for (const width of [844,640]) {
-    await page.setViewportSize({width,height:390})
-    await expect(page.locator('#stick')).toBeHidden()
-    await expect(page.locator('#shoot')).toBeHidden()
-    await expect(page.locator('.bindings')).toBeInViewport({ratio:1})
-  }
-  expect(issues).toEqual([])
-})
-
-test('touch controls work in portrait and landscape',async ({browser,baseURL},testInfo) => {
-  test.setTimeout(55000)
-  const page = await browser.newPage({ viewport:{width:390,height:844},isMobile:true,hasTouch:true })
-  try {
-    await page.goto(baseURL+'/training')
-    await expect(page.locator('#game')).toBeVisible({timeout:20000})
-    await page.screenshot({path:testInfo.outputPath('training-phone.png')})
-    await expect(page.locator('#switch')).toBeHidden()
-    await page.locator('#bots').tap()
-    await page.locator('#switch').tap()
-    await expect(page.locator('#active-player')).toContainText('Trúc Bạch')
-    await page.locator('#reset-ball').tap()
-    await page.setViewportSize({width:844,height:390})
-    await expect(page.locator('#stick')).toBeInViewport({ratio:1})
-    await page.screenshot({path:testInfo.outputPath('training-landscape.png')})
-    const stick = (await page.locator('#stick').boundingBox())!
-    const cdp = await page.context().newCDPSession(page)
-    const touchPoints = [{ x:stick.x+stick.width*.82, y:stick.y+stick.height/2, id:1 }]
-    await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints})
-    await expect(page.locator('#active-player')).toHaveAttribute('data-motion','run')
-    await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
-    await page.locator('#reset-ball').tap()
-    // A fast kick can finish while Playwright is waiting for the mobile tap to settle.
-    const observed=await page.evaluateHandle(()=>{
-      const marker=document.querySelector<HTMLElement>('#active-player')!
-      const state={kicked:false}
-      const watch=new MutationObserver(()=>{
-        if (marker.dataset.motion==='kick') {state.kicked=true;watch.disconnect()}
-      })
-      watch.observe(marker,{attributes:true,attributeFilter:['data-motion']})
-      return state
-    })
-    await page.locator('#shoot').tap()
-    await expect.poll(()=>observed.evaluate(s=>s.kicked)).toBe(true)
-  } finally { await page.close() }
-})
-
-test('PC selects each shot from the keyboard without sending a second kick',async ({page})=>{
-  test.setTimeout(120000)
-  await page.setViewportSize({width:960,height:600})
-  const now=new Date('2026-01-01T12:00:00Z')
-  await page.clock.install({time:now})
-  await page.clock.pauseAt(new Date(+now+1000))
-  await page.goto('/training')
-  await page.waitForSelector('#game:not([hidden])',{state:'attached',timeout:25000})
-  // Free practice allows L for the volley and keeps the ball still between shots.
-  await page.locator('#bots').click()
-  const player=page.locator('#active-player')
-  for (const [key,style] of [['','tap'],['z','curl'],['x','chip'],['l','volley'],['f','power']] as const) {
-    await page.keyboard.press('b')
-    await page.clock.runFor(36)
-    if (key==='l') {
-      await page.keyboard.press('l')
-      await page.clock.runFor(220)
-    }
-    await page.keyboard.down('d')
-    if (key && key!=='l') await page.keyboard.press(key)
-    await page.keyboard.up('d')
-    await page.clock.runFor(80)
-    expect(await player.getAttribute('data-shot')).toBe(style)
-    if (style==='power') {
-      expect(await page.locator('#skills span').textContent()).toBe('Lấy đà')
-      await page.clock.runFor(430)
-      expect(await page.locator('#skills span').textContent()).toMatch(/^1[12]\./)
-    }
-  }
-})
-
-test('saves PC graphics and bindings, flags conflicts and keeps the two layouts separate',async({page})=>{
-  test.setTimeout(90000)
-  await page.setViewportSize({width:1280,height:720})
-  const images:string[]=[]
-  page.on('request',req=>{
-    if(req.resourceType()==='image') images.push(new URL(req.url()).pathname)
+  page.on('request', req => {
+    if (req.resourceType() === 'image') images.push(new URL(req.url()).pathname)
   })
-  await page.goto('/training')
-  const loaded=()=>expect(page.locator('#game')).toBeVisible({timeout:30000})
-  await loaded()
+
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.goto('/')
+  await page.locator('#solo').click()
+  await expect(page.locator('#game')).toBeVisible({ timeout: 25000 })
+
+  // Only 3 character GLBs loaded; hanoi.glb and ha-noi.png are completely gone
+  expect(assets.size).toBe(3)
+  expect([...assets].some(p => p.includes('hanoi'))).toBe(false)
   expect(images).not.toContain('/ha-noi.png')
-  expect(images.filter(path=>path.includes('turf-'))).toEqual([expect.stringContaining('turf-2048')])
-  await page.keyboard.press('F3')
-  await expect(page.locator('#performance')).toContainText('FPS',{timeout:12000})
-  await expect(page.locator('#performance')).toContainText(/\d+×\d+ · \d+ khối · \d+ texture/)
+
+  // Verify every removed button, anime panel, and touch/settings bloat element is absent
+  for (const removed of [
+    '#abilities', '#skills', '#special', '.bindings', '#bots', '#reset-ball',
+    '#zoom', '#expand', '#performance', '.touch-pad', '#match-line', '.match-back',
+    '#quality', '#camera-mode', '#bar-position', '#level', '#special-choice', '#key-editor',
+  ]) {
+    await expect(page.locator(removed)).toHaveCount(0)
+  }
+
+  // Verify authentic FC Online 4 Volta HUD elements exist
+  await expect(page.locator('.scoreboard')).toBeVisible()
+  await expect(page.locator('#clock-time')).toHaveText(/0[34]:\d\d/)
+  await expect(page.locator('#player-hud')).toBeVisible()
+  await expect(page.locator('#hud-role')).toHaveText('ST')
+  await expect(page.locator('#stamina-fill')).toBeVisible()
+  await expect(page.locator('.power-track')).toBeVisible()
+  await expect(page.locator('.tw-track')).toBeVisible()
+
+  // Wait for 3-second countdown to finish and live match clock to tick down
+  await expect(page.locator('#game')).toHaveAttribute('data-phase', 'live', { timeout: 15000 })
+  const initialClock = await page.locator('#clock-time').innerText()
+  await expect(page.locator('#clock-time')).not.toHaveText(initialClock, { timeout: 10000 })
+  await page.screenshot({ path: testInfo.outputPath('volta-match.png') })
+
+  // Open minimalist Esc pause dialog — verify clock pauses and only clean options exist
   await page.keyboard.press('Escape')
-  await page.locator('#quality').selectOption('fast')
-  await page.locator('#key-editor summary').click()
-  const shoot=page.locator('[data-action="shoot"]')
-  await shoot.click()
-  await page.keyboard.press('s')
-  await expect(page.locator('#key-status')).toContainText('đang dùng')
-  await page.keyboard.press('k')
-  await expect(shoot.locator('kbd')).toHaveText('K')
-  await page.locator('#scheme').selectOption('wasd')
-  await expect(shoot.locator('kbd')).toHaveText('Space')
-  await page.locator('#scheme').selectOption('classic')
+  const dialog = page.locator('#pause-dialog')
+  await expect(dialog).toBeVisible()
+  const pausedClock = await page.locator('#clock-time').innerText()
+  await page.waitForTimeout(1200)
+  await expect(page.locator('#clock-time')).toHaveText(pausedClock)
+
+  // Toggle FO4 <-> WASD and Audio and verify persistence
+  await expect(page.locator('#toggle-scheme')).toContainText('FO4')
+  await page.locator('#toggle-scheme').click()
+  await expect(page.locator('#toggle-scheme')).toContainText('WASD')
+  await page.locator('#toggle-audio').click()
+  await expect(page.locator('#toggle-audio')).toContainText('Tắt')
   await page.locator('#resume').click()
-  await expect(page.locator('#skills')).toContainText('K + F')
+  await expect(dialog).toBeHidden()
+
+  // Reload and confirm WASD & audio preference persisted
   await page.reload()
-  await loaded()
-  await expect(page.locator('#performance')).toBeVisible()
-  await expect(page.locator('#skills')).toContainText('K + F')
-  await page.keyboard.press('b')
-  await page.keyboard.down('k')
-  await page.keyboard.press('f')
-  await page.keyboard.up('k')
-  await expect(page.locator('#skills span')).toHaveText(/\d+\.\d s/,{timeout:15000})
+  await expect(page.locator('#game')).toBeVisible({ timeout: 25000 })
   await page.keyboard.press('Escape')
-  await expect(page.locator('#quality')).toHaveValue('fast')
-  await page.locator('#key-editor summary').click()
-  await page.locator('#key-reset').click()
-  await expect(shoot.locator('kbd')).toHaveText('D')
+  await expect(page.locator('#toggle-scheme')).toContainText('WASD')
+  await expect(page.locator('#toggle-audio')).toContainText('Tắt')
+
+  // Reset scheme & rematch
+  await page.locator('#toggle-scheme').click()
+  await page.locator('#rematch').click()
+  await expect(dialog).toBeHidden()
+  await expect(page.locator('#home-score')).toHaveText('0')
+  await expect(page.locator('#away-score')).toHaveText('0')
+  expect(issues).toEqual([])
 })

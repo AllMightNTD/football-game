@@ -24,7 +24,7 @@ class Channel {
     const passGauge=p.barState==='charging' && p.barValue>0 ? p.barValue : undefined
     const passPlan=packet.pass && !s.kickoffLocked && !s.setPiece && !p.recovery && !p.swing && inReach(p,s.ball)
       ? planPass(s,slot,passKind(packet.action),aim,false,passGauge) : undefined
-    const stamp=packet.shoot||packet.pass||packet.action==='power'
+    const stamp=packet.shoot||packet.pass
       ? {seq:packet.seq,tick:packet.tick,received:s.ticks,seed:s.seed,aim} : undefined
     this.queue.push({...packet,passPlan,stamp})
     // Fold old steering samples during a burst. Preserve one-shot actions and

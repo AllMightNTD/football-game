@@ -2,7 +2,7 @@ import {
   BALL, DT, END, MAX_KICK_SPEED, MOUTH, PLAYER, SIDE, clamp, distance, origin, pitch, stepBall,
   type Body, type Football, type Point,
 } from '../physics.ts'
-import { POWER } from '../tuning.ts'
+import { TEAMWORK } from '../tuning.ts'
 
 export function predictBall(b: Football, n: number, obstacles: readonly Body[]): Football {
   if (!Number.isSafeInteger(n) || n < 0) throw new RangeError('Số bước dự đoán không hợp lệ.')
@@ -62,7 +62,7 @@ export function solveRoll(b: Football, target: Point, n: number, maxSpeed: numbe
   if (!grounded(b) || !clearPath(b, target, obstacles)) return null
   const length = distance(b, target)
   if (!length) return { x: 0, z: 0 }
-  let low = length / (n * DT), high = Math.min(maxSpeed, MAX_KICK_SPEED * (b.powered ? POWER.multiplier : 1))
+  let low = length / (n * DT), high = Math.min(maxSpeed, MAX_KICK_SPEED * (b.powered ? TEAMWORK.shotPowerMult : 1))
   if (low > high || rollDistance(high, n, b.powered) < length) return null
   for (let i = 0; i < 12; i++) {
     const mid = (low + high) / 2

@@ -2,7 +2,7 @@ import { BALL, DT, END, HZ, PLAYER, SIDE, clamp, distance, speed } from './physi
 import { assistShot } from './assist.ts'
 import { touch } from './futsal.ts'
 import { inArea } from './keeper.ts'
-import { POWER, POWER_BAR, SHOT_AIM, draw } from './tuning.ts'
+import { POWER_BAR, SHOT_AIM, draw } from './tuning.ts'
 import { anchorAt } from './shotPose.ts'
 import { SHOT, barKindFor, begin, contactPoint, interrupt, phase, reaction, selectShot, timings, trajectory } from './shots.ts'
 import type { Controls, Player, Practice } from './training.ts'
@@ -45,9 +45,7 @@ export function requestShot(s:Practice,i:number,cmd:Controls,nearest:boolean,own
     p.barValue=clamp(p.charge/POWER_BAR.profiles[bk].fillSeconds,0,1)
   }
   const controlled=nearest && !s.loose && (owner===i || (owner<0 && speed(b)<(SHOT_AIM.enabled ? 13 : 10) && (b.y??0)<.42))
-  if (cmd.action==='power' && (!controlled || p.reload)) return
   const kind=selectShot(p,b,cmd)
-  if (cmd.action==='power' && kind!=='power') return
   const input=cmd.aim??cmd
   const aim=input.x||input.z ? input : p.facing
   const clearing=inArea(p,p.team) && aim.x*(p.team?-1:1)>=-.2 && ['instep','stationary','running','long'].includes(kind)
@@ -92,7 +90,7 @@ export function advanceSwing(s:Practice,i:number) {
   }
   a.frame++
   p.windup=t.contact-a.frame
-  p.charge=a.kind==='power'?1.3*a.frame/t.contact:0
+  p.charge=0
   if (a.controlled && !a.fixed && d<1.48 && y<.42 && (SHOT_AIM.enabled ? (a.frame===1 || speed(b)<15) : speed(b)<12) && s.dribbler<0) {
     // A planted strike can turn around the ball. A free pass or volley keeps travelling.
     s.dribbler=i
@@ -129,7 +127,7 @@ export function advanceSwing(s:Practice,i:number) {
   Object.assign(b,{vx:direction.x*power,vz:direction.z*power,vy:lift,y:volley?y:0,spin,powered:power>33.5})
   if (spin) b.curveRange=Math.abs((p.team?-END:END)-b.x)
   else delete b.curveRange
-  const kind=a.kind==='power'||a.kind==='curl'||a.kind==='chip'||a.kind==='trivela'||a.kind==='driven'?a.kind:'shot'
+  const kind=a.kind==='curl'||a.kind==='chip'||a.kind==='trivela'||a.kind==='driven'?a.kind:'shot'
   s.effect={tick:s.ticks,kind,power,team:p.team,direction,x:b.x,z:b.z,y:b.y}
   s.release={tick:s.ticks,slot:i,kind:a.kind,x:b.x,z:b.z,y:b.y??0,vx:b.vx,vz:b.vz,power,zone:a.zone}
   if(a.stamp) Object.assign(s.release,{stamp:a.stamp,side:a.side,gauge:a.gauge,assist:a.assist,
@@ -138,9 +136,10 @@ export function advanceSwing(s:Practice,i:number) {
   touch(s,i)
   s.dribbler=-1
   s.loose=12
+  s.lastPasser=-1
+  s.wallTouched=false
   p.recovery=t.follow+t.recovery+1
   if (POWER_BAR.enabled) {
-    p.stamina=Math.max(0,p.stamina-(a.kind==='power'?POWER_BAR.powerStaminaCost:POWER_BAR.shotStaminaCost))
+    p.stamina=Math.max(0,p.stamina-POWER_BAR.shotStaminaCost)
   }
-  if (a.kind==='power') p.reload=Math.round(POWER.cooldown*HZ)
 }

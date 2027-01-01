@@ -11,16 +11,15 @@ const headers=[
 ]
 await mkdir(target+'/models',{recursive:true})
 await mkdir(target+'/draco',{recursive:true})
-for (const role of [...roles,'hanoi']) {
-  const data=await readFile('assets/'+(role==='hanoi'?'props':'characters')+'/'+role+'.glb')
-  const hash=createHash('sha256').update(data).digest('hex')
-  if (role==='hanoi') {
-    headers.push('/models/catalog.json','  Cache-Control: no-cache','  X-Field-Hash: '+hash)
-  } else if (catalog.models.find(m=>m.role===role)?.sha256!==hash) {
-    throw Error('GLB không khớp với catalog.json · '+role)
+headers.push('/models/catalog.json', '  Cache-Control: no-cache')
+for (const role of roles) {
+  const data = await readFile('assets/characters/' + role + '.glb')
+  const hash = createHash('sha256').update(data).digest('hex')
+  if (catalog.models.find(m => m.role === role)?.sha256 !== hash) {
+    throw Error('GLB không khớp với catalog.json · ' + role)
   }
-  headers.push('/models/'+role+'.glb','  Content-Type: model/gltf-binary','  X-Model-Hash: '+hash)
-  await writeFile(target+'/models/'+role+'.glb',data)
+  headers.push('/models/' + role + '.glb', '  Content-Type: model/gltf-binary', '  X-Model-Hash: ' + hash)
+  await writeFile(target + '/models/' + role + '.glb', data)
 }
 await copyFile('assets/characters/catalog.json',target+'/models/catalog.json')
 for (const file of ['draco_decoder.wasm','draco_wasm_wrapper.js','draco_decoder.js']) {

@@ -1,4 +1,4 @@
-import { BALL, END, HZ, MOUTH, PLAYER, SIDE, clamp, distance, pitch, stepBall, type Point } from './physics.ts'
+import { BALL, END, HZ, MOUTH, PLAYER, SIDE, clamp, distance, keeperIndex, pitch, stepBall, type Point } from './physics.ts'
 import { ASSIST, draw } from './tuning.ts'
 import type { Swing } from './shots.ts'
 import type { Pass, Player, Practice } from './training.ts'
@@ -87,7 +87,7 @@ export function assistShot(s:Practice,p:Player,a:Swing,local:boolean) {
      ['volley','long','chip','whiff','blocked'].includes(a.kind)) return
   const cfg=local?ASSIST.practice:ASSIST.match
   const curved=a.kind==='curl'||a.kind==='trivela'
-  const weight=curved?cfg.curl:cfg.shot*(a.kind==='power'?ASSIST.powerFactor:1)
+  const weight=curved?cfg.curl:cfg.shot
   const sign=p.team?-1:1, dx=sign*END-p.x
   const d=Math.hypot(dx,p.z)
   if(!weight || a.aim.x*sign<=0) return
@@ -99,7 +99,7 @@ export function assistShot(s:Practice,p:Player,a:Swing,local:boolean) {
     a.aim=p.facing=unit(dx,z-p.z)
   } else {
     if(d>ASSIST.shotRange || degrees(unit(dx,-p.z),{x:sign,z:0})>ASSIST.goalAngle) return
-    const keeper=s.players[p.team?6:7]!
+    const keeper=s.players[keeperIndex(p.team?0:1)]!
     const bias=draw({seed:s.seed})
     const occupied=Math.abs(keeper.z)>ASSIST.keeperOffset
     const rawZ=p.z+dx*a.aim.z/a.aim.x
@@ -119,7 +119,7 @@ export function assistShot(s:Practice,p:Player,a:Swing,local:boolean) {
   // Driven low shots stay flat on the turf.
   if(d<=ASSIST.shotRange && a.lockedLift!==undefined && a.lockedPower && a.kind!=='driven') {
     const base=a.kind==='curl'?4.1+(a.gauge??0)*1.3:a.kind==='trivela'?3.2+(a.gauge??0)*1.1:
-      a.kind==='power'?3.4+(a.gauge??0)*1.2:.9+(a.gauge??0)*1.75
+      .9+(a.gauge??0)*1.75
     const flight=Math.abs(dx/a.aim.x)/a.lockedPower
     a.lockedLift+=(7.5*flight-base)*weight
   }

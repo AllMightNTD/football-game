@@ -3,7 +3,11 @@ import { Vector3 } from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { beforeAll, expect, it } from 'vitest'
 import { createSimulation } from '../client/src/dribble/simulation.ts'
-import { defaults } from '../client/src/preferences.ts'
+const defaults = (wasd = false) => wasd ? {
+  left: 'KeyA', up: 'KeyW', down: 'KeyS', right: 'KeyD', fast: 'ShiftLeft', shield: 'KeyE', feint: 'KeyV',
+} : {
+  left: 'ArrowLeft', up: 'ArrowUp', down: 'ArrowDown', right: 'ArrowRight', fast: 'KeyE', shield: 'KeyC', feint: 'ShiftLeft',
+}
 import { inputBuffer } from '../shared/dribble/intent.ts'
 import { parseMotion, type MotionSet } from '../shared/dribble/motion.ts'
 import { chooseTransition } from '../shared/dribble/transitions.ts'

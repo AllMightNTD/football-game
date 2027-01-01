@@ -14,7 +14,6 @@ interface Seat {
   expiry?: NodeJS.Timeout
 }
 interface Room {
-  difficulty?: RoomState['difficulty']
   code: string
   seats: Seat[]
   match?: Match
@@ -31,10 +30,9 @@ export class Rooms {
   private peers = new Map<Peer, Seat>()
 
   private broadcast(room: Room) {
-    const state = {
+    const state: RoomState = {
       code: room.code, players: room.seats.map(seat => seat.player),
       swap: room.swap,
-      difficulty: room.difficulty ?? 'normal',
       match: room.match && { id: room.match.id, playing: room.match.playing },
     }
     for (const seat of room.seats) seat.peer?.send({ type: 'room', room: state })
@@ -174,26 +172,14 @@ export class Rooms {
       current?.room.match?.submit(current.player.slot,message)
       return
     }
-    if (message.type==='skill') {
-      if (!current || current.room.match) return peer.send({type:'error',reason:'unavailable'})
-      current.player.skill=message.value
-      current.player.ready=false
-      return this.broadcast(current.room)
-    }
     if (message.type === 'position' || message.type === 'swap') {
       if (!current) return peer.send({type:'error',reason:'invalid'})
       return this.position(current,message)
     }
-    if (message.type === 'loaded' || message.type === 'stop' || message.type === 'start' || message.type === 'ready' || message.type === 'difficulty') {
+    if (message.type === 'loaded' || message.type === 'stop' || message.type === 'start' || message.type === 'ready') {
       if (!current) return peer.send({ type:'error', reason:'invalid' })
       const { room,player } = current
       const host = room.seats[0] === current
-      if (message.type==='difficulty') {
-        if (!host || room.match) return peer.send({type:'error',reason:'unavailable'})
-        room.difficulty=message.value
-        for (const seat of room.seats) seat.player.ready=false
-        return this.broadcast(room)
-      }
       if (message.type === 'loaded') {
         if (room.match?.id === message.match) room.match.loaded(player.slot)
         return
@@ -203,8 +189,6 @@ export class Rooms {
           return peer.send({ type:'error', reason:'notReady' })
         }
         room.match = new Match(room.seats.map(s => s.player.slot))
-        for (const {player:p} of room.seats) room.match.state.players[p.slot]!.skill=p.skill??'speedBurst'
-        room.match.state.difficulty=room.difficulty ?? 'normal'
         room.match.state.seed=randomInt(1,0x7fffffff)
       } else if (message.type === 'stop') {
         if (!host || room.match?.id !== message.match) return peer.send({type:'error',reason:'invalid'})

@@ -1,14 +1,21 @@
 import { describe, expect, it } from 'vitest'
-import { defaults } from '../client/src/preferences.ts'
 import { inputBuffer } from '../shared/dribble/intent.ts'
 import { moveRunner, type Runner } from '../shared/dribble/movement.ts'
 import { origin, speed } from '../shared/physics.ts'
+
+const defaults = (wasd = false) => wasd ? {
+  left: 'KeyA', up: 'KeyW', down: 'KeyS', right: 'KeyD',
+  fast: 'ShiftLeft', shield: 'KeyE', feint: 'KeyV',
+} : {
+  left: 'ArrowLeft', up: 'ArrowUp', down: 'ArrowDown', right: 'ArrowRight',
+  fast: 'KeyE', shield: 'KeyC', feint: 'ShiftLeft',
+}
 
 const f = { x: 1, z: 0 }
 
 describe('dribble input', () => {
   it('consumes a relative cut once despite key repeats and changes in facing', () => {
-    const b = inputBuffer(defaults(false))
+    const b = inputBuffer(defaults())
     b.down('ArrowUp')
     b.down('ShiftLeft')
     b.down('ShiftLeft')
@@ -25,7 +32,7 @@ describe('dribble input', () => {
   })
 
   it('requires a fresh input when a turn alone crosses the lateral threshold', () => {
-    const b = inputBuffer(defaults(false))
+    const b = inputBuffer(defaults())
     b.down('ShiftLeft')
     b.down('ArrowRight')
     expect(b.sample(1, { x: .8, z: .6 }).cut).toBeUndefined()
@@ -51,7 +58,7 @@ describe('dribble input', () => {
   })
 
   it('drops pending input on focus loss and ignores classic shooting, passing and skill keys', () => {
-    const b = inputBuffer(defaults(false))
+    const b = inputBuffer(defaults())
     for (const code of ['KeyD', 'KeyS', 'KeyR']) b.down(code)
     expect(b.sample(1, f)).toEqual({ dir: { x: 0, z: 0 }, mode: 'normal' })
     b.down('ShiftLeft')
@@ -62,7 +69,7 @@ describe('dribble input', () => {
   })
 
   it('prioritizes close control when both classic modifiers are down', () => {
-    const b = inputBuffer(defaults(false))
+    const b = inputBuffer(defaults())
     b.down('KeyE')
     expect(b.sample(1, f).mode).toBe('sprint')
     b.down('KeyC')

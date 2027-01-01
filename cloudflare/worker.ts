@@ -18,11 +18,11 @@ export default {
       if (request.headers.get('Origin')!==url.origin) return new Response('Forbidden',{status:403})
       const code=url.searchParams.get('room')
       if (!code || !ROOM_CODE.test(code)) return new Response('Invalid room',{status:400})
-      const id=env.PITCHES.idFromName('3v3:'+code)
+      const id=env.PITCHES.idFromName('volta:'+code)
       return env.PITCHES.get(id).fetch(request)
     }
     if (request.method!=='GET' && request.method!=='HEAD') return new Response(null,{status:405})
-    if (url.pathname==='/training' || url.pathname==='/characters') {
+    if (url.pathname==='/training') {
       return env.ASSETS.fetch(new Request(new URL('/',url),request))
     }
     // No administrative API, filesystem access or SPA fallback on the public origin.
@@ -62,7 +62,7 @@ export class FootballRoom extends DurableObject<Env> {
     const url=new URL(request.url)
     const code=url.searchParams.get('room')!
     const rooms=this.rooms??=new Rooms(code)
-    if (this.peers.size>=12) return new Response('Room busy',{status:429})
+    if (this.peers.size>=16) return new Response('Room busy',{status:429})
     const pair=new WebSocketPair()
     const [client,socket]=[pair[0],pair[1]]
     const short=request.headers.get('Sec-WebSocket-Protocol')?.split(',').some(v=>v.trim()===COMPACT_PROTOCOL)

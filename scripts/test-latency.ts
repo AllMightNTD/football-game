@@ -49,7 +49,7 @@ try {
             else {starting=true;send({type:'start'})}
           }
         }
-        if (m.type!=='snapshot'||m.clock.phase!=='first') return
+        if (m.type!=='snapshot'||m.clock.phase!=='live') return
         if (!interval && !index) {
           let next=performance.now()
           interval=setInterval(()=>{

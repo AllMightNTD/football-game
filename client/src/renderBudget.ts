@@ -1,4 +1,4 @@
-import type { Quality } from './preferences.ts'
+export type Quality = 'auto' | 'fast' | 'high'
 
 // Limit each pixel surface independently. A 4K display must not imply 4K targets.
 export const budget = {

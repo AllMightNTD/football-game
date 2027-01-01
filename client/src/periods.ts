@@ -1,81 +1,127 @@
-import { networkLabel } from './socket.ts'
-import { teamNames } from '../../shared/protocol.ts'
-import { HZ } from '../../shared/physics.ts'
-import { HALF, INTERVAL, RESULTS, liveHalf, winner, type Phase } from '../../shared/rules.ts'
+import { HZ, TEAM_OUTFIELD } from '../../shared/physics.ts'
+import { MATCH_DURATION, RESULTS, liveHalf, winner, type MatchClock } from '../../shared/rules.ts'
+import type { Practice } from '../../shared/training.ts'
 import type { LanSession } from './sync.ts'
-import { OUTFIELD } from '../../shared/tuning.ts'
+import { ROLE_TAGS } from '../../shared/tuning.ts'
 
-const titles: Record<Phase,string> = {
-  countdown:'Sắp bắt đầu', first:'Hiệp 1', interval:'Giữa hiệp', second:'Hiệp 2', result:'Hết giờ',
+export function timeText(seconds: number) {
+  const s = Math.max(0, Math.floor(seconds))
+  return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0')
 }
 
-export function timeText(seconds:number) {
-  return String(Math.floor(seconds/60)).padStart(2,'0') + ':' + String(seconds%60).padStart(2,'0')
+export interface PeriodCallbacks {
+  lan?: LanSession
+  onRematch?: () => void
+  onLeave?: () => void
 }
 
-export function periods(game: HTMLElement, lan: LanSession) {
-  const timer = game.querySelector('time')!
-  const label = game.querySelector('.scoreboard small')!
+export function periods(game: HTMLElement, state: Practice, getClock: () => MatchClock, cb: PeriodCallbacks) {
+  const timer = game.querySelector<HTMLElement>('#clock-time')!
+  const phaseTag = game.querySelector<HTMLElement>('#clock-phase')!
   const overlay = document.createElement('div')
   overlay.id = 'period'
   overlay.hidden = true
   overlay.innerHTML = `
     <div id="kickoff">
-      <strong></strong><span></span><b></b>
+      <strong></strong>
+      <div><span></span><b></b></div>
     </div>
     <section id="summary" aria-labelledby="result-title">
-      <small></small><h2 id="result-title"></h2>
-      <div class="score-strip"><b class="red">Đỏ</b><strong></strong><b class="blue">Xanh</b></div>
-      <div class="team-names"><span></span><span></span></div>
-      <div class="split"><span></span><span></span></div>
-      <p></p>
-      <button class="primary" hidden>Về phòng chờ ngay</button>
-      <i></i>
+      <small>VOLTA LIVE · HẾT GIỜ</small>
+      <h2 id="result-title"></h2>
+      <div class="score-strip">
+        <span class="home">NHÀ</span>
+        <strong id="final-score"></strong>
+        <span class="away">KHÁCH</span>
+      </div>
+      <p id="result-note"></p>
+      <div class="summary-actions">
+        <button id="summary-rematch" class="primary">Đá lại</button>
+        <button id="summary-leave" class="secondary">Về sảnh</button>
+      </div>
+      <i id="summary-bar"></i>
     </section>`
   game.append(overlay)
-  const get = (selector:string) => overlay.querySelector<HTMLElement>(selector)!
-  const board = get('#summary'), intro = get('#kickoff')
-  const back = overlay.querySelector('button')!
-  back.onclick = () => lan.send({type:'stop',match:lan.match})
+  const get = (selector: string) => overlay.querySelector<HTMLElement>(selector)!
+  const intro = get('#kickoff'), board = get('#summary')
+  const rematchBtn = overlay.querySelector<HTMLButtonElement>('#summary-rematch')!
+  const leaveBtn = overlay.querySelector<HTMLButtonElement>('#summary-leave')!
+  const summaryBar = get('#summary-bar')
+
+  rematchBtn.onclick = () => {
+    if (cb.lan) cb.lan.send({ type: 'stop', match: cb.lan.match })
+    else cb.onRematch?.()
+  }
+  leaveBtn.onclick = () => {
+    if (cb.lan) cb.lan.send({ type: 'leave' })
+    else cb.onLeave?.()
+  }
+
   let last = ''
   return () => {
-    const {phase,remaining,firstHalf} = lan.clock
-    const seconds = Math.ceil(remaining/HZ)
-    const {score} = lan.state
-    const key = [lan.synced,phase,seconds,lan.host,...score].join('/')
-    if (last===key) return
+    const clock = getClock()
+    const synced = cb.lan ? cb.lan.synced : true
+    const { phase, remaining, overtimeTicks } = clock
+    const seconds = Math.ceil(remaining / HZ)
+    const [home, away] = state.score
+    const key = [synced, phase, seconds, Math.floor(overtimeTicks / HZ), home, away, cb.lan?.host ?? true].join('/')
+    if (last === key) return
     last = key
-    game.dataset.phase = lan.synced ? phase : 'loading'
-    label.textContent = lan.synced ? titles[phase] : networkLabel+' · 3v3'
-    timer.textContent = timeText(phase==='countdown' ? HALF/HZ : phase==='result' ? 0 : seconds)
-    timer.classList.toggle('urgent',liveHalf(lan.clock) && seconds<=15)
-    overlay.hidden = !lan.synced || liveHalf(lan.clock)
-    if (overlay.hidden) return
-    const introMode = phase==='countdown'
-    intro.hidden = !introMode
-    board.hidden = introMode
-    if (introMode) {
-      get('#kickoff strong').textContent = String(seconds)
-      get('#kickoff span').textContent = lan.slot < 3 ? 'Đội Đỏ   →' : '←   Đội Xanh'
-      get('#kickoff b').textContent = OUTFIELD[lan.slot%3]+' · Đỏ giao bóng'
+
+    game.dataset.phase = synced ? phase : 'loading'
+    if (!synced) {
+      phaseTag.textContent = 'VOLTA'
+      timer.textContent = timeText(MATCH_DURATION / HZ)
+      overlay.hidden = true
       return
     }
-    const end = phase==='result'
-    const won = winner(score)
-    const [red,blue] = score
-    const [a,b] = firstHalf
-    const side = lan.slot < 3 ? 0 : 1
-    get('#summary small').textContent = end ? 'Kết quả · Phòng '+lan.room.code : 'Hết hiệp 1'
-    get('#result-title').textContent = !end ? 'Nghỉ giữa hiệp' : won===null ? 'Hai đội hòa' :
-      won===side ? 'Đội bạn thắng!' : 'Đội bạn thua'
-    get('.team-names span').textContent=teamNames(lan.room,0)
-    get('.team-names span:last-child').textContent=teamNames(lan.room,1)
-    get('.score-strip strong').textContent = red+' – '+blue
-    get('.split span').textContent = end ? 'Hiệp 1  ·  '+a+' – '+b : 'Xanh giao bóng hiệp 2'
-    get('.split span:last-child').textContent = end ? 'Hiệp 2  ·  '+(red-a)+' – '+(blue-b) :
-      (side===0 ? 'Bạn tấn công sang phải →' : '← Bạn tấn công sang trái')
-    get('#summary p').textContent = (end ? 'Xem lại ở Lịch sử · Tự về phòng chờ sau ' : 'Hiệp 2 bắt đầu sau ')+seconds+' giây'
-    back.hidden = !end || !lan.host
-    get('#summary i').style.transform = 'scaleX('+remaining/(end ? RESULTS : INTERVAL)+')'
+
+    if (phase === 'goldenGoal') {
+      phaseTag.textContent = 'BÀN THẮNG VÀNG'
+      phaseTag.classList.add('golden')
+      timer.textContent = '+' + timeText(Math.floor(overtimeTicks / HZ))
+      timer.classList.add('urgent')
+    } else {
+      phaseTag.textContent = 'VOLTA'
+      phaseTag.classList.remove('golden')
+      timer.textContent = timeText(phase === 'countdown' ? MATCH_DURATION / HZ : phase === 'result' ? 0 : seconds)
+      timer.classList.toggle('urgent', phase === 'live' && seconds <= 15)
+    }
+
+    overlay.hidden = liveHalf(clock)
+    if (overlay.hidden) return
+
+    const isCountdown = phase === 'countdown'
+    intro.hidden = !isCountdown
+    board.hidden = isCountdown
+
+    if (isCountdown) {
+      const slot = cb.lan ? cb.lan.slot : state.selected
+      const isHome = slot < TEAM_OUTFIELD
+      get('#kickoff strong').textContent = String(Math.max(1, seconds))
+      get('#kickoff span').textContent = isHome ? 'ĐỘI NHÀ →' : '← ĐỘI KHÁCH'
+      get('#kickoff b').textContent = `Vị trí ${ROLE_TAGS[slot % TEAM_OUTFIELD]} · 4 phút · Bàn thắng vàng`
+      return
+    }
+
+    const won = winner(state.score)
+    const side = (cb.lan ? cb.lan.slot : state.selected) < TEAM_OUTFIELD ? 0 : 1
+    get('#result-title').textContent = won === null ? 'Hòa' : won === side ? 'Chiến thắng' : 'Thất bại'
+    get('#final-score').textContent = `${home} – ${away}`
+
+    if (cb.lan) {
+      get('#result-note').textContent = `Tự về phòng chờ sau ${Math.max(0, seconds)} giây`
+      rematchBtn.textContent = 'Về phòng chờ ngay'
+      rematchBtn.hidden = !cb.lan.host
+      leaveBtn.hidden = false
+      summaryBar.hidden = false
+      summaryBar.style.transform = `scaleX(${Math.max(0, remaining / RESULTS)})`
+    } else {
+      get('#result-note').textContent = clock.overtimeTicks > 0 ? 'Kết thúc bằng Bàn thắng vàng' : 'Hết 4 phút thi đấu'
+      rematchBtn.textContent = 'Đá lại'
+      rematchBtn.hidden = false
+      leaveBtn.hidden = false
+      summaryBar.hidden = true
+    }
   }
 }

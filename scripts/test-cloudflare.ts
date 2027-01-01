@@ -12,11 +12,11 @@ async function http(path:string,status=200) {
   assert.equal(res.status,status,path+' returned '+res.status)
   return res
 }
-for (const path of ['/','/training','/characters']) assert.match(await (await http(path)).text(),/id="app"/)
-for (const path of ['/admin','/api/lan','/api/blender']) await http(path,404)
+for (const path of ['/','/training']) assert.match(await (await http(path)).text(),/id="app"/)
+for (const path of ['/admin','/api/lan','/api/blender','/characters']) await http(path,404)
 const catalog=await http('/models/catalog.json')
 const {models}=await catalog.json() as CharacterCatalog
-for (const {role,sha256} of [...models,{role:'hanoi',sha256:catalog.headers.get('X-Field-Hash')}]) {
+for (const {role,sha256} of models) {
   const res=await http('/models/'+role+'.glb?v='+sha256)
   assert.equal(createHash('sha256').update(new Uint8Array(await res.arrayBuffer())).digest('hex'),sha256)
 }
@@ -77,7 +77,7 @@ try {
   host.send({type:'start'})
   const match=await host.until('start',()=>host.room()?.match?.id)
   for (const p of peers) p.send({type:'loaded',match})
-  await host.until('first half',()=>[...host.frames.values()].find(f=>f.clock.phase==='first'))
+  await host.until('live match',()=>[...host.frames.values()].find(f=>f.clock.phase==='live'))
   const tick=[...host.frames.keys()].at(-1)!
   const moved=await host.event('joined')
   const seat=host.room()!.players.find(p=>p.id===moved.id)!.slot

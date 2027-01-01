@@ -6,13 +6,20 @@ import { inputBuffer } from '../../../shared/dribble/intent.ts'
 import { parseMotion } from '../../../shared/dribble/motion.ts'
 import { BALL, DT, SIDE, speed } from '../../../shared/physics.ts'
 import { football, rotateBall } from '../ball.ts'
-import { caption, normalizeKey, type Layout } from '../preferences.ts'
-import { readGameOptions, wasdSetting } from '../profile.ts'
+import { readProfile } from '../profile.ts'
 import { budget, pixelScales, renderQueue } from '../renderBudget.ts'
-import { celShade } from '../toon.ts'
+import { applyKitMaterial } from '../playerMaterial.ts'
 import { createTraceBuffer, drawDebug } from './debug.ts'
 import { clock60, createSimulation } from './simulation.ts'
 import './lab.css'
+
+type Layout = Record<'left' | 'up' | 'down' | 'right' | 'fast' | 'shield' | 'feint' | 'reset', string>
+const normalizeKey = (code: string) => (code === 'ShiftRight' ? 'ShiftLeft' : code)
+const captions: Record<string, string> = { ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', ShiftLeft: 'Shift' }
+const caption = (code: string) => captions[code] ?? code.replace(/^(Key|Digit)/, '')
+const labLayout = (wasd: boolean): Layout => wasd
+  ? { left: 'KeyA', up: 'KeyW', down: 'KeyS', right: 'KeyD', fast: 'ShiftLeft', shield: 'KeyE', feint: 'KeyV', reset: 'KeyB' }
+  : { left: 'ArrowLeft', up: 'ArrowUp', down: 'ArrowDown', right: 'ArrowRight', fast: 'KeyE', shield: 'KeyC', feint: 'ShiftLeft', reset: 'KeyB' }
 
 // Scroll world-space training marks under the tracking camera. One draw, no grass texture.
 function pitch(ball: Vector3) {
@@ -169,10 +176,10 @@ export async function showDribbleLab(root: HTMLElement): Promise<() => void> {
 
   let recovery = 'Bộ chuyển động chưa sẵn sàng. Chạy npm run build:dribble rồi tải lại trang.'
   try {
-    const [motion, player, settings, wasd] = await Promise.all([
+    const [motion, player, profile] = await Promise.all([
       load('/lab/motion.json', signal),
       load('/lab/player.glb', signal),
-      readGameOptions(), wasdSetting(),
+      readProfile(),
     ])
     // The dev server keeps the first readable pair until it restarts.
     recovery = 'Bộ chuyển động không hợp lệ. Chạy npm run build:dribble rồi khởi động lại máy chủ phát triển.'
@@ -185,7 +192,7 @@ export async function showDribbleLab(root: HTMLElement): Promise<() => void> {
     resources.add(sim)
     recovery = 'Không thể hiển thị sân thử. Hãy kiểm tra xem trình duyệt có hỗ trợ WebGL 2 không.'
     collect(sim.view)
-    celShade(sim.view, 'red', 0)
+    applyKitMaterial(sim.view, 'red', 0, false)
     const ball = football()
     ball.scale.setScalar(BALL)
     const scene = new Scene(), field = pitch(ball.position)
@@ -238,7 +245,7 @@ export async function showDribbleLab(root: HTMLElement): Promise<() => void> {
     }, { signal })
     function resize() {
       const w = lab.clientWidth, h = lab.clientHeight
-      const scale = pixelScales(w, h, devicePixelRatio, false, settings.quality, budget[settings.quality].max)
+      const scale = pixelScales(w, h, devicePixelRatio, false, 'auto', budget.auto.max)
       camera.aspect = w / h
       camera.updateProjectionMatrix()
       renderer.setPixelRatio(scale.scene)
@@ -255,7 +262,7 @@ export async function showDribbleLab(root: HTMLElement): Promise<() => void> {
     const feet = lab.querySelectorAll('.lab-feet b')
     const owner = lab.querySelector<HTMLElement>('.lab-owner')!
     const tip = lab.querySelector<HTMLElement>('.lab-tip')!
-    const layout = wasd ? settings.wasd : settings.classic
+    const layout = labLayout(profile.wasd)
     const labels = { Free: 'Bóng tự do', Receiving: 'Đang đón bóng', Controlled: 'Kiểm soát' }
     const previous = new Vector3(), current = new Vector3()
     const previousRoll = new Quaternion(), roll = new Quaternion()
