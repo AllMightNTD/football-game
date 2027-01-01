@@ -151,14 +151,13 @@ it('TC-B-10 rejects more than 35 degrees, long shots, volley and locked kickoffs
   stepPractice(a,{...neutral(),shoot:true})
   expect(a.players[2]!.swing?.assist).toBeUndefined()
 })
-it('TC-B-11 curled shots keep aim direction and adjust depth only',()=>{
+it('TC-B-11 curl locks the selected corner and applies depth assistance',()=>{
   for(const z of [-.15,.15]) {
     const aim={x:1,z}
-    const len=Math.hypot(aim.x,aim.z)
     const a=shot(0,aim,'curl')
     expect(a.assist?.weight).toBe(ASSIST.practice.curl)
-    expect(a.aim.x).toBeCloseTo(aim.x/len,9)
-    expect(a.aim.z).toBeCloseTo(aim.z/len,9)
+    expect(a.assist?.z).toBeCloseTo(Math.sign(z)*2.304,6)
+    expect(10*a.aim.z/a.aim.x).toBeCloseTo(a.assist!.z,6)
     expect(a.side).toBe(Math.sign(z))
     expect(a.lockedLift).not.toBeCloseTo(4.1+.75*1.3,5)
   }

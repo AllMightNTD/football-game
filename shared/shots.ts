@@ -1,4 +1,4 @@
-import { BALL, END, HZ, clamp, distance, shotSpeed, speed, type Football, type Point } from './physics.ts'
+import { BALL, END, HZ, clamp, curlLaunchAim, distance, shotSpeed, speed, type Football, type Point } from './physics.ts'
 import { CURL, POWER, POWER_BAR, draw, type BarKind, type PowerZone, type TimedGrade } from './tuning.ts'
 import type { Controls, KickInput, Pass, Player, Practice } from './training.ts'
 
@@ -220,15 +220,19 @@ export function trajectory(state:Practice,s:Swing,anchor:Point) {
   const trivela=s.kind==='trivela'
   const curved=curl||trivela
   const spinFor=(power:number)=>curved?s.side*Math.min(CURL.maxSpin,power*CURL.spinPerPower*(trivela?.78:1)):0
+  function launch(power:number,lift:number,spin:number,error:number) {
+    const aim=curl && s.assist ? curlLaunchAim(state.ball,s.assist,power,lift,spin) : s.aim
+    const c=Math.cos(error),sn=Math.sin(error)
+    const direction={x:aim.x*c-aim.z*sn,z:aim.z*c+aim.x*sn}
+    return {power,direction,lift,spin}
+  }
   const yaw=Math.atan2(anchor.x,anchor.z)*.08
   if (s.lockedPower!==undefined && s.cpu===undefined) {
     const power=s.lockedPower
     const spin=spinFor(power)
     const angle=curved?s.side*(s.lockedAngle??0):(s.lockedAngle??0)-yaw*.45
-    const c=Math.cos(angle),sn=Math.sin(angle)
-    const direction={x:s.aim.x*c-s.aim.z*sn,z:s.aim.z*c+s.aim.x*sn}
     const lift=s.lockedLift??(.9+(s.gauge??s.charge)*1.75)
-    return {power,direction,lift,spin}
+    return launch(power,lift,spin,angle)
   }
   const power=s.cpu??(s.kind==='tap'?18*t.multiplier:s.kind==='volley'?26*t.multiplier:shotSpeed(s.kind==='power'?1.3:s.charge)*t.multiplier)
   const error=t.degrees?(draw(state)*2-1)*t.degrees*Math.PI/180:0
@@ -236,12 +240,10 @@ export function trajectory(state:Practice,s:Swing,anchor:Point) {
   const yawError=limit ? clamp(error-yaw,-limit,limit) : -yaw
   const spin=spinFor(power)
   const angle=curved?error:yawError
-  const c=Math.cos(angle),sn=Math.sin(angle)
-  const direction={x:s.aim.x*c-s.aim.z*sn,z:s.aim.z*c+s.aim.x*sn}
   const lift=s.cpu?0:s.kind==='driven'?.35:s.kind==='power'?3.9:s.kind==='chip'?7.0+1.4*s.charge:
     s.kind==='curl'?4.3:s.kind==='trivela'?3.4:s.kind==='tap'?.45:s.kind==='volley'?1.1-s.height*1.7:
     s.kind==='long'?2.2+1.6*s.charge:1.0+s.charge*1.65
-  return {power,direction,lift,spin}
+  return launch(power,lift,spin,angle)
 }
 
 export function contactPoint(p:Player,anchor:Point) {

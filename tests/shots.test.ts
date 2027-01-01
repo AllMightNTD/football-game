@@ -5,7 +5,7 @@ import { describe,expect,it } from 'vitest'
 import { CAMERA,chaseAxis } from '../client/src/camera.ts'
 import { keyboard } from '../client/src/controls.ts'
 import { neutral,practice,restart,stepPractice,stepSquads,type Controls } from '../shared/training.ts'
-import { BALL,END,HZ,distance,origin,speed } from '../shared/physics.ts'
+import { BALL,END,HZ,distance,origin,speed,stepBall } from '../shared/physics.ts'
 import { contactPoint,phase,powerBarEval,timings,type Style } from '../shared/shots.ts'
 import { KICKOFF,POWER_BAR } from '../shared/tuning.ts'
 import { anchorAt,poseAt } from '../shared/shotPose.ts'
@@ -73,7 +73,10 @@ describe('four-phase shot timeline',()=>{
       const s=start('curl',{x:1,z})
       for(let n=1;n<timings.curl.contact;n++) stepPractice(s,idle)
       expect(s.ball.spin!*z).toBeGreaterThan(0)
-      expect(s.ball.vz*z).toBeGreaterThan(0)
+      const ball={...s.ball}
+      for(let n=0;n<2*HZ && ball.x<END+BALL;n++) stepBall(ball)
+      expect(ball.x).toBeGreaterThanOrEqual(END+BALL)
+      expect(ball.z*z).toBeCloseTo(2.3,0)
     }
   })
   it('whiffs when the ball is pushed away and locks the next shot',()=>{

@@ -3,29 +3,65 @@ import { rotateBall } from '../client/src/ball.ts'
 import { expect, it } from 'vitest'
 import { keyboard } from '../client/src/controls.ts'
 import { interceptZ, updateKeeper } from '../shared/keeper.ts'
-import { DT, END, HZ, speed, stepBall, type Football } from '../shared/physics.ts'
+import { BALL, DT, END, HZ, SIDE, speed, stepBall, type Football } from '../shared/physics.ts'
 import { poseAt } from '../shared/shotPose.ts'
 import { powerBarEval, timings } from '../shared/shots.ts'
-import { neutral, practice, stepPractice } from '../shared/training.ts'
+import { neutral, practice, stepPractice, stepSquads } from '../shared/training.ts'
 import { CURL } from '../shared/tuning.ts'
 
-function fire(keys:string[],blue=false,change=false) {
+function fire(keys:string[],blue=false,change=false,range=18,gauge=.75,wing=0,lan=false) {
   const s=practice('striker')
   s.kickoffLocked=false
   s.kickoffTakerId=-1
   s.selected=blue?5:2
   const sign=blue?-1:1
-  Object.assign(s.players[s.selected]!,{x:sign*10,z:0,charge:.56,barValue:.75})
-  s.ball.x=sign*10.84
-  const pad=keyboard(s,false,()=>{},false)
+  const x=sign*(END-range)
+  Object.assign(s.players[s.selected]!,{x,z:wing,charge:gauge*.75,barValue:gauge})
+  Object.assign(s.ball,{x:x+sign*.84,z:wing})
+  const pad=keyboard(s,lan,()=>{},false)
   for (const key of ['KeyZ','KeyD',...keys]) pad.down(key)
   pad.up('KeyD')
   if(change) {pad.up('ArrowDown');pad.down('ArrowUp')}
-  stepPractice(s,pad.sample(0,0))
-  for(let i=1;i<timings.curl.contact;i++) stepPractice(s,change?{...neutral(),z:-1}:neutral())
+  const tick=(cmd:ReturnType<typeof neutral>)=>lan
+    ?stepSquads(s,s.players.slice(0,6).map((_,slot)=>slot===s.selected?cmd:neutral()))
+    :stepPractice(s,cmd)
+  tick(pad.sample(0,0))
+  for(let i=1;i<timings.curl.contact;i++) tick(change?{...neutral(),z:-1}:neutral())
   expect(s.release?.kind).toBe('curl')
   return s
 }
+
+// Sample the line where the entire ball has crossed, using live post and crossbar collisions.
+function crossing(ball:Football,blue:boolean) {
+  const sim={...ball}, line=(blue?-1:1)*(END+BALL)
+  for(let i=0;i<3*HZ;i++) {
+    const x=sim.x,z=sim.z
+    const team=stepBall(sim)
+    if(Math.abs(sim.x)>=END+BALL) {
+      expect(team).toBe(blue?1:0)
+      return z+(sim.z-z)*(line-x)/(sim.x-x)
+    }
+    if(Math.abs(sim.z)>=SIDE+BALL) break
+  }
+  throw Error('Shot missed the goal line')
+}
+
+it.each([8,13,18,24])('DZ reaches the selected goal zone from %i m at three power levels',range=>{
+  for(const blue of [false,true]) for(const gauge of [.35,.58,.75]) {
+    for(const [index,vertical] of ['ArrowUp','','ArrowDown'].entries()) {
+      const keys=[blue?'ArrowLeft':'ArrowRight',...(vertical?[vertical]:[])]
+      const shot=fire(keys,blue,false,range,gauge)
+      expect(Math.abs(crossing(shot.ball,blue)-(index-1)*2.3)).toBeLessThan(.60)
+    }
+  }
+})
+
+it('DZ selects the same screen corner from either wing in a LAN match',()=>{
+  for(const blue of [false,true]) for(const wing of [-6,6]) {
+    const shot=fire([blue?'ArrowLeft':'ArrowRight','ArrowUp'],blue,false,18,.58,wing,true)
+    expect(crossing(shot.ball,blue)).toBeCloseTo(-2.3,0)
+  }
+})
 
 // Interpolate at exactly half the travelled planar distance, relative to launch.
 function midpoint(b:Football) {
@@ -60,8 +96,8 @@ it('TC-A-02 opposite vertical corner mirrors bend to within 5%',()=>{
 it('TC-A-03 neutral or pure horizontal aim at center uses default curve side',()=>{
   const expected=fire(['ArrowRight']).ball, neutralBall=fire([]).ball
   expect(neutralBall.spin).toBeCloseTo(expected.spin!,8)
-  expect(neutralBall.vx).toBeCloseTo(expected.vx,8)
-  expect(neutralBall.vz).toBeCloseTo(expected.vz,8)
+  expect(speed(neutralBall)).toBeCloseTo(speed(expected),8)
+  expect(crossing(neutralBall,false)).toBeCloseTo(crossing(expected,false),2)
   expect(expected.spin).toBeGreaterThan(0)
   // From the bottom wing with pure ArrowRight, Z+D bends naturally inward toward the far post (-Z).
   const s=practice('striker')
@@ -77,18 +113,13 @@ it('TC-A-03 neutral or pure horizontal aim at center uses default curve side',()
 it('TC-A-04 opposing keys cancel on both axes',()=>{
   expect(fire(['ArrowRight','ArrowLeft','ArrowUp','ArrowDown']).ball).toEqual(fire([]).ball)
 })
-it('TC-A-05 reversing after release before the next tick cannot change flight',()=>{
+it('TC-A-05 reversing after release keeps the same target, speed and spin',()=>{
   const a=fire(['ArrowRight','ArrowDown']).ball,b=fire(['ArrowRight','ArrowDown'],false,true).ball
-  expect(b.vx).toBeCloseTo(a.vx,9)
-  expect(b.vy).toBeCloseTo(a.vy!,9)
-  expect(b.vz).toBeCloseTo(a.vz,9)
+  expect(speed(b)).toBeCloseTo(speed(a),9)
+  expect(b.vy).toBeCloseTo(a.vy!,3)
   expect(b.spin).toBeCloseTo(a.spin!,9)
-  for(let i=0;i<24;i++) {
-    stepBall(a);stepBall(b)
-    expect(b.vx).toBeCloseTo(a.vx,9)
-    expect(b.vz).toBeCloseTo(a.vz,9)
-    expect(b.spin).toBeCloseTo(a.spin!,9)
-  }
+  // Movement between release and the plant changes the point of contact.
+  expect(crossing(b,false)).toBeCloseTo(crossing(a,false),2)
 })
 it('TC-A-06 zero spin preserves the previous straight flight and drag',()=>{
   for(const action of [undefined,'power'] as const) {
@@ -143,10 +174,10 @@ it('TC-A-09 air decay matches exp(-k t), ground and collision damp faster',()=>{
 })
 it('TC-A-10 keeper reads the actual curve without mutating the ball (TC-1.1)',()=>{
   const s=fire(['ArrowRight']),b={...s.ball},keeper=s.players[7]!
-  const x=keeper.x,predicted=interceptZ(b,x)
+  const x=keeper.x,predicted=interceptZ(b,x), startZ=keeper.z
   Object.assign(keeper.keeper!,{reaction:20,offset:0,readTick:s.ticks})
   updateKeeper(s,keeper)
-  expect(keeper.vz).toBeGreaterThan(0)
+  expect(keeper.vz*Math.sign(predicted-startZ)).toBeGreaterThan(0)
   expect(s.ball).toEqual(b)
   expect(Math.abs(predicted-(b.z+(x-b.x)*b.vz/b.vx))).toBeGreaterThan(1)
   for(let i=0;i<80;i++) {
