@@ -1,8 +1,10 @@
 import {
-  CanvasTexture, Color, Float32BufferAttribute, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial,
-  MeshLambertMaterial, Object3D, PlaneGeometry, SRGBColorSpace, TextureLoader, type Texture,
+  BoxGeometry, BufferAttribute, CanvasTexture, CylinderGeometry, DoubleSide, Group,
+  Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, SRGBColorSpace,
+  TextureLoader, type Texture,
 } from 'three'
-import { END, SIDE, pitch } from '../../shared/physics.ts'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { END, MOUTH, SIDE, pitch } from '../../shared/physics.ts'
 import standard from './turf-2048.webp'
 import detailed from './turf-4096.webp'
 
@@ -17,147 +19,199 @@ function paint(width: number, height: number, draw: (ctx: CanvasRenderingContext
   return map
 }
 
-// The markings and grass are baked once by scripts/build-turf.ts.
-export async function loadTurf(high:boolean) {
-  const map=await new TextureLoader().loadAsync(high?detailed:standard)
-  map.colorSpace=SRGBColorSpace
-  map.anisotropy=high?2:1
+export async function loadTurf(high: boolean) {
+  const map = await new TextureLoader().loadAsync(high ? detailed : standard)
+  map.colorSpace = SRGBColorSpace
+  map.anisotropy = high ? 4 : 2
   return map
 }
 
-const shade = paint(64,64,ctx => {
-  const g = ctx.createRadialGradient(32,32,1,32,32,32)
-  g.addColorStop(0,'#00191c97')
-  g.addColorStop(.5,'#03222650')
-  g.addColorStop(1,'#03222600')
+const shade = paint(64, 64, ctx => {
+  const g = ctx.createRadialGradient(32, 32, 1, 32, 32, 32)
+  g.addColorStop(0, '#00081290')
+  g.addColorStop(.52, '#020b1644')
+  g.addColorStop(1, '#020b1600')
   ctx.fillStyle = g
-  ctx.fillRect(0,0,64,64)
+  ctx.fillRect(0, 0, 64, 64)
 })
 const shadowMat = new MeshBasicMaterial({ map: shade, transparent: true, depthWrite: false })
-const plane = new PlaneGeometry(1,1).rotateX(-Math.PI/2)
+const plane = new PlaneGeometry(1, 1).rotateX(-Math.PI / 2)
 
 export function shadow(width: number, depth: number) {
-  const obj = new Mesh(plane,shadowMat)
-  obj.scale.set(width,1,depth)
-  obj.position.y = .019
+  const obj = new Mesh(plane, shadowMat)
+  obj.scale.set(width, 1, depth)
+  obj.position.y = .018
   return obj
 }
 
-function banner(text: string, color: string, w: number, h: number) {
-  const texture = paint(512,96,ctx => {
-    ctx.fillStyle = color
-    ctx.fillRect(0,0,512,96)
-    ctx.fillStyle = '#fff8cf'
-    ctx.textAlign = 'center'
-    ctx.font = '900 58px "Be Vietnam Pro", sans-serif'
-    ctx.fillText(text,256,68,478)
-    ctx.fillStyle = '#ffc036'
-    for (const y of [2,89]) ctx.fillRect(0,y,512,4)
-  })
-  return new Mesh(new PlaneGeometry(w,h), new MeshBasicMaterial({ map: texture }))
-}
-
-export function scenery(source: Group, turf:Texture) {
+/** Build a clean procedural FC Online 4 Volta Live street cage matching pitch dimensions exactly. */
+export function buildVoltaCage(turf: Texture) {
   const arena = new Group()
-  const mat = new MeshLambertMaterial({ vertexColors: true, color: new Color(0xffffff) })
-  function part(name: string) {
-    const mesh = source.getObjectByName(name)
-    if (!(mesh instanceof Mesh)) throw new Error('Thiếu bộ phận sân ' + name)
-    mesh.material = mat
-    return mesh
-  }
-  const court = part('Court')
-  const geo = court.geometry
-  geo.computeBoundingBox()
-  const baseEnd = geo.boundingBox?.max.x || 20
-  const baseSide = geo.boundingBox?.max.z || 10
-  const sx = END / baseEnd, sz = SIDE / baseSide
-  const points = geo.getAttribute('position')
-  const uvs = new Float32Array(points.count * 2)
-  for (let i=0; i<points.count; i++) {
-    const px = points.getX(i) * sx, pz = points.getZ(i) * sz
-    points.setXYZ(i, px, points.getY(i), pz)
-    uvs[i*2] = .5 + px/(2*END)
-    uvs[i*2+1] = .5 - pz/(2*SIDE)
-  }
-  points.needsUpdate = true
-  geo.computeBoundingBox(); geo.computeBoundingSphere()
-  geo.setAttribute('uv', new Float32BufferAttribute(uvs,2))
-  court.material = new MeshLambertMaterial({map:turf})
-  const street = part('Street')
-  street.scale.set(sx, 1, sz)
-  const goals = part('Goals')
-  // Reposition and resize baked goal vertices in place so posts and netMotion match pitch constants exactly.
-  const gPos = goals.geometry.getAttribute('position')
-  const gw = Math.abs(sx - 1) > .001 ? pitch.goalWidth / 5.6 : 1
-  const gh = Math.abs(sx - 1) > .001 ? pitch.goalHeight / 2.25 : 1
-  const gd = Math.abs(sx - 1) > .001 ? pitch.depth / 1.55 : 1
-  if (Math.abs(sx - 1) > .001 || Math.abs(gw - 1) > .001) {
-    for (let i=0; i<gPos.count; i++) {
-      const gx = gPos.getX(i), gy = gPos.getY(i), gz = gPos.getZ(i)
-      const sign = gx < 0 ? -1 : 1
-      const depthOffset = Math.abs(gx) - baseEnd
-      gPos.setXYZ(i, sign * (END + depthOffset * gd), gy * gh, gz * gw)
+
+  // Dark urban asphalt/concrete surround
+  const apron = new Mesh(
+    new PlaneGeometry(pitch.length + 34, pitch.width + 28).rotateX(-Math.PI / 2),
+    new MeshStandardMaterial({ color: 0x161b24, roughness: .92, metalness: .04 }),
+  )
+  apron.position.y = -.015
+  arena.add(apron)
+
+  // Playing surface
+  const court = new Mesh(
+    new PlaneGeometry(pitch.length, pitch.width).rotateX(-Math.PI / 2),
+    new MeshStandardMaterial({ map: turf, roughness: .88, metalness: .02 }),
+  )
+  court.name = 'Court'
+  arena.add(court)
+
+  const boardH = .95
+  const glassH = pitch.wallHeight - boardH
+  const thick = .14
+
+  const boardMat = new MeshStandardMaterial({ color: 0x18202c, roughness: .72, metalness: .18 })
+  const trimMat = new MeshStandardMaterial({ color: 0xc8ff2e, roughness: .45, metalness: .1 })
+  const postMat = new MeshStandardMaterial({ color: 0x263142, roughness: .52, metalness: .45 })
+  const farGlassMat = new MeshStandardMaterial({
+    color: 0x94b8d8, roughness: .22, metalness: .1, transparent: true, opacity: .16, depthWrite: false, side: DoubleSide,
+  })
+  const nearGlassMat = new MeshStandardMaterial({
+    color: 0x94b8d8, roughness: .22, metalness: .1, transparent: true, opacity: .06, depthWrite: false, side: DoubleSide,
+  })
+
+  // Far & near side walls (kickboard + crisp top accent line + glass upper panel)
+  for (const sign of [-1, 1] as const) {
+    const z = sign * (SIDE + thick / 2)
+    const isNear = sign > 0
+    const kickboard = new Mesh(new BoxGeometry(pitch.length + thick * 2, isNear ? .38 : boardH, thick), boardMat)
+    kickboard.position.set(0, (isNear ? .38 : boardH) / 2, z)
+    arena.add(kickboard)
+
+    if (!isNear) {
+      const trim = new Mesh(new BoxGeometry(pitch.length, .045, thick + .02), trimMat)
+      trim.position.set(0, boardH - .03, z)
+      arena.add(trim)
     }
-    gPos.needsUpdate = true
-    goals.geometry.computeBoundingBox(); goals.geometry.computeBoundingSphere()
-  }
-  arena.add(court, street, goals)
-  type Placement = [number, number, number?]
-  const props: Record<string, Placement[]> = {
-    Tree: [], Stool: [], Scooter: [], Lamp: [], Flag: [],
-  }
-  for (let x=-36; x<=36; x+=6) {
-    if (x !== 0 && x !== -12) props.Tree!.push([(x+3)*sx,-12.95*sz,x])
-    if (x%12 === 0) {
-      props.Scooter!.push([(x-1.6)*sx,-12*sz,.23], [(x+.1)*sx,12.53*sz,-.25], [(x-1.56)*sx,12.44*sz,3.63])
-      props.Stool!.push([(x+.65)*sx,-12.4*sz,.4], [(x+1.36)*sx,-12*sz,-.22])
-    } else {
-      props.Scooter!.push([(x-.94)*sx,-12.27*sz,2.56])
-      props.Stool!.push([(x+1)*sx,11.95*sz,2.88], [(x+1.66)*sx,12.39*sz,3.56], [(x+1.59)*sx,11.68*sz,.18])
+
+    const glass = new Mesh(new BoxGeometry(pitch.length, isNear ? 1.1 : glassH, .04), isNear ? nearGlassMat : farGlassMat)
+    glass.position.set(0, isNear ? .38 + .55 : boardH + glassH / 2, sign * (SIDE + .04))
+    arena.add(glass)
+
+    // Top steel rail & vertical stanchions along side walls
+    if (!isNear) {
+      const rail = new Mesh(new BoxGeometry(pitch.length + thick * 2, .06, .08), postMat)
+      rail.position.set(0, pitch.wallHeight, z)
+      arena.add(rail)
+      for (let x = -END; x <= END; x += 4) {
+        const stanchion = new Mesh(new BoxGeometry(.08, pitch.wallHeight, .09), postMat)
+        stanchion.position.set(x, pitch.wallHeight / 2, z)
+        arena.add(stanchion)
+      }
     }
   }
-  for (const x of [-20,-10,0,10,20]) {
-    props.Flag!.push([(x+.25)*sx,-11.67*sz,.07])
-    props.Lamp!.push([x*sx,-11.73*sz,0])
-  }
-  for (const sign of [-1,1]) {
-    for (const z of [-10,-4,3,9,15]) {
-      props.Tree!.push([sign*(24.9+Math.cos(z))*sx,z*sz,z],[sign*29*sx,(z+1.25)*sz,-z])
-      props.Scooter!.push([sign*23*sx,(z+.7)*sz,1.5])
+
+  // End walls split cleanly around the goal mouth on both ends
+  const wingLen = SIDE - MOUTH
+  for (const sign of [-1, 1] as const) {
+    const x = sign * (END + thick / 2)
+    for (const zSign of [-1, 1] as const) {
+      const centerZ = zSign * (MOUTH + wingLen / 2)
+      const board = new Mesh(new BoxGeometry(thick, boardH, wingLen), boardMat)
+      board.position.set(x, boardH / 2, centerZ)
+      arena.add(board)
+
+      const trim = new Mesh(new BoxGeometry(thick + .02, .045, wingLen), trimMat)
+      trim.position.set(x, boardH - .03, centerZ)
+      arena.add(trim)
+
+      const glass = new Mesh(new BoxGeometry(.04, glassH, wingLen), farGlassMat)
+      glass.position.set(sign * (END + .04), boardH + glassH / 2, centerZ)
+      arena.add(glass)
+
+      const rail = new Mesh(new BoxGeometry(.08, .06, wingLen), postMat)
+      rail.position.set(x, pitch.wallHeight, centerZ)
+      arena.add(rail)
+
+      for (let z = MOUTH + 2; z <= SIDE; z += 4) {
+        const stanchion = new Mesh(new BoxGeometry(.09, pitch.wallHeight, .08), postMat)
+        stanchion.position.set(x, pitch.wallHeight / 2, zSign * z)
+        arena.add(stanchion)
+      }
     }
-    for (const x of [5,13,19,26]) props.Tree!.push([sign*x*sx,(18.5+Math.cos(x))*sz,x])
+    // Upper header panel above the crossbar up to cage top
+    const aboveGoalH = Math.max(.15, pitch.wallHeight - pitch.goalHeight)
+    const header = new Mesh(new BoxGeometry(.04, aboveGoalH, pitch.goalWidth), farGlassMat)
+    header.position.set(sign * (END + .04), pitch.goalHeight + aboveGoalH / 2, 0)
+    arena.add(header)
   }
-  const pivot = new Object3D()
-  const matrix = new Matrix4()
-  for (const [name, entries] of Object.entries(props)) {
-    const obj = part(name)
-    const batch = new InstancedMesh(obj.geometry,mat,entries.length)
-    const shadows = new InstancedMesh(plane,shadowMat,entries.length)
-    const size = name === 'Tree' ? 5 : name === 'Scooter' ? 1.9 : .84
-    entries.forEach(([x,z,angle],i) => {
-      pivot.position.set(x,0,z)
-      pivot.rotation.y = angle ?? 0
-      pivot.scale.setScalar(name === 'Tree' ? 1+.12*Math.sin(x+z) : 1)
-      pivot.updateMatrix()
-      batch.setMatrixAt(i,pivot.matrix)
-      shadows.setMatrixAt(i,matrix.makeScale(size,1,size*.64).setPosition(x,.056,z))
-    })
-    arena.add(batch, shadows)
+
+  // Crisp white steel goal frames
+  const frameMat = new MeshStandardMaterial({ color: 0xf4f7fb, roughness: .32, metalness: .22 })
+  const postGeo = new CylinderGeometry(pitch.post, pitch.post, pitch.goalHeight, 12)
+  const barGeo = new CylinderGeometry(pitch.post, pitch.post, pitch.goalWidth + pitch.post * 2, 12).rotateX(Math.PI / 2)
+  const backGeo = new CylinderGeometry(pitch.post * .65, pitch.post * .65, pitch.depth, 8).rotateZ(Math.PI / 2)
+  for (const sign of [-1, 1] as const) {
+    for (const zSign of [-1, 1] as const) {
+      const post = new Mesh(postGeo, frameMat)
+      post.position.set(sign * END, pitch.goalHeight / 2, zSign * MOUTH)
+      arena.add(post)
+
+      const topSupport = new Mesh(backGeo, postMat)
+      topSupport.position.set(sign * (END + pitch.depth / 2), pitch.goalHeight, zSign * MOUTH)
+      arena.add(topSupport)
+
+      const bottomSupport = new Mesh(backGeo, postMat)
+      bottomSupport.position.set(sign * (END + pitch.depth / 2), .05, zSign * MOUTH)
+      arena.add(bottomSupport)
+    }
+    const crossbar = new Mesh(barGeo, frameMat)
+    crossbar.position.set(sign * END, pitch.goalHeight, 0)
+    arena.add(crossbar)
   }
-  const signs = ['TRÀ ĐÁ', 'PHỞ HÀ NỘI', 'CÀ PHÊ', 'BÚN CHẢ', 'BÁNH MÌ']
-  for (let i=-5; i<=5; i++) {
-    const sign = banner(signs[(i+6)%5]!,i%2 ? '#aa3928' : '#0f625c',4.55*sx,.94)
-    sign.position.set(i*6*sx,3.19,-13.15*sz)
-    sign.rotation.x = -.57
-    arena.add(sign)
+
+  // Subdivided goal nets merged into a single BufferAttribute for netMotion spring physics
+  const netParts = []
+  for (const sign of [-1, 1] as const) {
+    const back = new PlaneGeometry(pitch.goalWidth, pitch.goalHeight, 12, 6)
+    back.rotateY(sign > 0 ? -Math.PI / 2 : Math.PI / 2)
+    back.translate(sign * (END + pitch.depth), pitch.goalHeight / 2, 0)
+    netParts.push(back)
+
+    const roof = new PlaneGeometry(pitch.depth, pitch.goalWidth, 4, 10)
+    roof.rotateX(Math.PI / 2)
+    roof.translate(sign * (END + pitch.depth / 2), pitch.goalHeight, 0)
+    netParts.push(roof)
+
+    for (const zSign of [-1, 1] as const) {
+      const cheek = new PlaneGeometry(pitch.depth, pitch.goalHeight, 4, 6)
+      cheek.translate(sign * (END + pitch.depth / 2), pitch.goalHeight / 2, zSign * MOUTH)
+      netParts.push(cheek)
+    }
   }
-  for (const x of [-15,-5,5,15]) {
-    const ad = banner(Math.abs(x)>10 ? 'SÂN PHỦI  •  HÀ NỘI' : '★   BÓNG ĐÁ  3V3   ★',
-      Math.abs(x)>10 ? '#bd3726' : '#12546a',5.85*sx,.77)
-    ad.position.set(x*sx,.84,-10.58*sz)
-    ad.rotation.x = -.25
-    arena.add(ad)
+  const netGeo = mergeGeometries(netParts)!
+  const netMat = new MeshBasicMaterial({
+    color: 0xe6edf6, wireframe: true, transparent: true, opacity: .45,
+  })
+  const goals = new Mesh(netGeo, netMat)
+  goals.name = 'Goals'
+  arena.add(goals)
+
+  // Minimal floodlight towers at the four outer corners of the street arena
+  const poleGeo = new CylinderGeometry(.14, .18, 11, 8)
+  const lampHeadGeo = new BoxGeometry(1.6, .42, .35)
+  const lampGlowMat = new MeshBasicMaterial({ color: 0xf4f8ff })
+  for (const xSign of [-1, 1] as const) {
+    for (const zSign of [-1, 1] as const) {
+      const px = xSign * (END + 3.2), pz = zSign * (SIDE + 3.2)
+      const pole = new Mesh(poleGeo, postMat)
+      pole.position.set(px, 5.5, pz)
+      arena.add(pole)
+      const head = new Mesh(lampHeadGeo, lampGlowMat)
+      head.position.set(px, 11, pz)
+      head.lookAt(0, 0, 0)
+      arena.add(head)
+    }
   }
-  return arena
+
+  const goalThreads = goals.geometry.getAttribute('position') as BufferAttribute
+  return { arena, goalThreads }
 }
