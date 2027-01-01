@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { BALL, END, MOUTH, SIDE, pitch, stepBall, TEAM_OUTFIELD, OUTFIELD_COUNT, keeperIndex } from '../shared/physics.ts'
+import { BALL, END, HZ, MOUTH, SIDE, origin, pitch, stepBall, TEAM_OUTFIELD, OUTFIELD_COUNT, keeperIndex } from '../shared/physics.ts'
+import { COUNTDOWN, MATCH_DURATION, RESULTS, liveHalf, matchClock, stepMatch } from '../shared/rules.ts'
+import { calls, foul } from '../shared/futsal.ts'
+import { practice } from '../shared/training.ts'
 
 describe('Volta enclosed cage physics', () => {
   it('exposes 5v5 squad constants and Volta cage dimensions', () => {
@@ -52,5 +55,63 @@ describe('Volta enclosed cage physics', () => {
     expect(Number.isFinite(ball.x) && Number.isFinite(ball.z)).toBe(true)
     expect(Math.abs(ball.x)).toBeLessThanOrEqual(END - BALL + 1e-5)
     expect(Math.abs(ball.z)).toBeLessThanOrEqual(SIDE - BALL + 1e-5)
+  })
+})
+
+describe('Volta 4-minute single half and Golden Goal rules', () => {
+  it('runs 3s countdown -> 4:00 live period -> result when score is decided', () => {
+    expect(MATCH_DURATION).toBe(240 * HZ)
+    expect(COUNTDOWN).toBe(3 * HZ)
+    expect(RESULTS).toBe(10 * HZ)
+    const c = matchClock(), s = practice('striker', false)
+    for (let i = 0; i < COUNTDOWN; i++) stepMatch(c, s, [])
+    expect(c.phase).toBe('live')
+    expect(c.remaining).toBe(MATCH_DURATION)
+    expect(liveHalf(c)).toBe(true)
+
+    s.score = [2, 1]
+    c.remaining = 1
+    stepMatch(c, s, [])
+    expect(c.phase).toBe('result')
+    expect(c.remaining).toBe(RESULTS)
+    expect(liveHalf(c)).toBe(false)
+  })
+
+  it('enters goldenGoal when tied at 00:00 (even during goal celebration) and ends on next goal', () => {
+    const c = matchClock(), s = practice('striker', false)
+    c.phase = 'live'
+    c.remaining = 1
+    s.score = [2, 2]
+    s.pause = 20 // goal celebration still active right as regulation hits 00:00
+    stepMatch(c, s, [])
+    expect(c.phase).toBe('goldenGoal')
+    expect(liveHalf(c)).toBe(true)
+
+    // Finish the remaining celebration ticks so golden goal kickoff starts
+    for (let i = 0; i < 25 && s.pause > 0; i++) stepMatch(c, s, [])
+    expect(s.pause).toBe(0)
+    expect(c.phase).toBe('goldenGoal')
+    const prevOvertime = c.overtimeTicks
+    stepMatch(c, s, [])
+    expect(c.overtimeTicks).toBeGreaterThan(prevOvertime)
+
+    // Score the winning golden goal
+    s.kickoffLocked = false
+    s.ball = { ...origin(), x: END + 0.18, vx: 15, vz: 0 }
+    stepMatch(c, s, [])
+    expect(s.score).toEqual([3, 2])
+    expect(s.pause).toBe(2 * HZ)
+    for (let i = 0; i < 2 * HZ; i++) stepMatch(c, s, [])
+    expect(c.phase).toBe('result')
+    expect(c.remaining).toBe(RESULTS)
+  })
+
+  it('uses only direct free kick and penalty fouls (no kick-ins, corners, or 10m kicks)', () => {
+    expect(Object.keys(calls).sort()).toEqual(['direct', 'penalty'])
+    const s = practice('striker', false)
+    for (let i = 0; i < 8; i++) foul(s, 0, { x: 0, z: 0 })
+    expect(s.setPiece?.kind).toBe('direct')
+    foul(s, 0, { x: -END + 2, z: 0 })
+    expect(s.setPiece?.kind).toBe('penalty')
   })
 })

@@ -1,5 +1,5 @@
 import { blockedBy } from './shots.ts'
-import { AREA_RADIUS, END, HZ, MOUTH, clamp, distance, speed, stepBall, type Football, type Point, type Team } from './physics.ts'
+import { AREA_RADIUS, END, HZ, MOUTH, OUTFIELD_COUNT, clamp, distance, keeperIndex, speed, stepBall, type Football, type Point, type Team } from './physics.ts'
 import { draw, KEEPER, POWER_BAR, type PowerZone } from './tuning.ts'
 import type { Practice, Player } from './training.ts'
 
@@ -19,17 +19,19 @@ export function inArea(p:Point,team:Team) {
 }
 
 export function hold(s:Practice, team:Team) {
-  const p=s.players[6+team]!, k=p.keeper!
+  const idx=keeperIndex(team)
+  const p=s.players[idx]!, k=p.keeper!
   k.mode='hold'
   p.facing={x:team?-1:1,z:0}
   k.timer=0
   p.vx=p.vz=0
   p.animation='idle'
-  if (s.restricted!==6+team) s.restricted=-1
+  if (s.restricted!==idx) s.restricted=-1
   if (!s.kickoffLocked) s.kickoffTakerId=-1
-  s.heldBy=s.lastTouch=6+team
+  s.heldBy=s.lastTouch=idx
   s.dribbler=-1
-  for (const actor of s.players) if (actor.skill==='dribbleMagnet') actor.active=0
+  s.lastPasser=-1
+  s.wallTouched=false
   s.effect=undefined
   Object.assign(s.ball,{x:p.x+p.facing.x*.3,z:p.z,y:.76,vy:0,vx:0,vz:0,spin:0,powered:false})
 }
@@ -108,7 +110,7 @@ export function updateKeeper(s:Practice,p:Player) {
 export function saveAttempt(s:Practice) {
   const b=s.ball
   if (Math.abs(b.x)<END-AREA_RADIUS) return false
-  const index=b.x>0 ? 7 : 6
+  const index=keeperIndex(b.x>0 ? 1 : 0)
   const p=s.players[index]!, k=p.keeper!, cfg=KEEPER[s.difficulty]
   const v=speed(b), diving=k.mode==='dive'
   if (k.mode==='recover' || k.mode==='hold' || (s.lastTouch===index && s.loose)) return false
@@ -150,8 +152,8 @@ export function distribute(s:Practice,aim?:Point,gauge?:number,mode:'auto'|'thro
     // Prevent kicking backward into own goal.
     if (dx*forward<-.2) { dx=forward*.4; dz=Math.sign(dz)||1; const l=Math.hypot(dx,dz); dx/=l; dz/=l }
   } else {
-    const threat=(a:Player)=>Math.min(...s.players.slice(0,6).filter(o=>o.team!==p.team).map(o=>distance(o,a)))
-    const mate=s.players.slice(0,6).filter(o=>o.team===p.team)
+    const threat=(a:Player)=>Math.min(...s.players.slice(0,OUTFIELD_COUNT).filter(o=>o.team!==p.team).map(o=>distance(o,a)))
+    const mate=s.players.slice(0,OUTFIELD_COUNT).filter(o=>o.team===p.team)
       .sort((a,b)=>distance(p,a)-distance(p,b)+1.3*(threat(b)-threat(a)))[0]!
     d=distance(p,mate)||1
     dx=(mate.x-p.x)/d; dz=(mate.z-p.z)/d

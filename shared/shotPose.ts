@@ -14,7 +14,6 @@ const tracks:Record<Style,[number,number,number,number,number,number,number,numb
   running:    [32,62,-50,-92,22,16,37,.052],
   driven:     [26,56,-44,-70,18,18,32,.038],
   tap:        [ 7,30,-39,-56, 0, 4,16,.012],
-  power:      [41,88,-53,-115,33,-13,57,.075],
   curl:       [28,62,-48,-85,26,5,47,.04],
   trivela:    [30,60,-47,-86,24,8,45,.042],
   chip:       [11,49,-43,-64,10,-19,24,.033],
@@ -53,7 +52,7 @@ function rightPoseAt(s:Swing):Pose {
   const plantKnee=plant*(air?54:kind==='running'||kind==='driven'?31:18)+step*22
   const legTurn=(kind==='trivela'?-arc*30:arc*36)*drive*weight
   const lean=air?24:arc?-arc*17:blocked?-13:miss?15:5
-  const toe=kind==='chip'?55:kind==='tap'?22:kind==='power'?53:kind==='driven'?30:air?26:39
+  const toe=kind==='chip'?55:kind==='tap'?22:kind==='driven'?30:air?26:39
   const jump=air?clamp(.06+(s.height-.25)*.43+Math.max(0,s.height-1.39)*.56,.06,.81)*curve((u-.21)/.76)*(1-curve((frame-t.contact)/16)):0
   return {lift:jump-depth*wind+step*.046,joints:{
     Hips:[0,hip,0],
