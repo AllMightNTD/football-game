@@ -1,7 +1,14 @@
-import { CURL, POWER } from './tuning.ts'
-/** Metres in the XZ plane. Red attacks right (+X), positive Z is down on screen. */
-export const pitch = { length: 56, width: 30, goalWidth: 6.4, goalHeight: 2.38, post: .09, depth: 1.7 }
-export const AREA_RADIUS = 8
+import { CURL, TEAMWORK } from './tuning.ts'
+/** Metres in the XZ plane. Home (0) attacks right (+X), positive Z is down on screen. */
+export const pitch = {
+  length: 48, width: 26, goalWidth: 5.4, goalHeight: 2.25, post: .09, depth: 1.6,
+  wallHeight: 2.4, wallBounce: .72, meshBounce: .38, wallSpinDamp: .45,
+}
+export const TEAM_OUTFIELD = 4
+export const OUTFIELD_COUNT = TEAM_OUTFIELD * 2
+export const KEEPER_SLOTS = [OUTFIELD_COUNT, OUTFIELD_COUNT + 1] as const
+export const keeperIndex = (team: Team) => OUTFIELD_COUNT + team
+export const AREA_RADIUS = 7.2
 export const HZ = 60
 export const DT = 1 / HZ
 export const MAX_KICK_SPEED = 33.5
@@ -41,7 +48,7 @@ function reflect(ball: Body, x: number, z: number, radius: number, bounce: numbe
 
 function limit(ball: Football) {
   const v = speed(ball)
-  const cap = MAX_KICK_SPEED*(ball.powered ? POWER.multiplier : 1)
+  const cap = MAX_KICK_SPEED * (ball.powered ? TEAMWORK.shotPowerMult : 1)
   if (v > cap) {
     ball.vx *= cap / v
     ball.vz *= cap / v
@@ -73,8 +80,15 @@ function magnus(ball:Football) {
   ball.spin=ds?spin*decay:0
 }
 
-/** Advance one tick. Substeps are shorter than a post radius even on a maximum shot. */
-export function stepBall(ball: Football, players: readonly (Body & {windup?:number})[] = [], intervene?:()=>boolean, touch?:(i:number)=>void, ignore=-1): Team | undefined {
+/** Advance one tick. Enclosed Volta cage walls rebound balls outside the goal mouth. */
+export function stepBall(
+  ball: Football,
+  players: readonly (Body & {windup?:number})[] = [],
+  intervene?:()=>boolean,
+  touch?:(i:number)=>void,
+  ignore=-1,
+  onWall?:()=>void,
+): Team | undefined {
   limit(ball)
   const v = speed(ball)
   if (v > 0) {
@@ -84,6 +98,7 @@ export function stepBall(ball: Football, players: readonly (Body & {windup?:numb
   }
   if (ball.spin) magnus(ball)
   const steps = Math.max(1, Math.ceil(v * DT / pitch.post))
+  let wallHit = false
   for (let step = 0; step < steps; step++) {
     if (ball.y || ball.vy) {
       ball.vy = (ball.vy ?? 0) - 15 * DT / steps
@@ -96,17 +111,17 @@ export function stepBall(ball: Football, players: readonly (Body & {windup?:numb
     }
     ball.x += ball.vx * DT / steps
     ball.z += ball.vz * DT / steps
-    if (Math.abs(ball.z)>=SIDE+BALL) return
-    if (Math.abs(ball.x)>=END+BALL) return goal(ball)
     if (intervene?.()) return
+    const scored = goal(ball)
+    if (scored !== undefined) return scored
     if ((ball.y ?? 0) < 1.65) for (const [i,p] of players.entries()) {
       if (i!==ignore && !p.windup && reflect(ball,p.x,p.z,BALL+PLAYER,.36,p.vx,p.vz)) {
         dampSpin(ball,CURL.impactRetention)
         touch?.(i)
       }
     }
-    // Leave the playing lines open. Only the frame can send the ball back.
     const side = ball.z < 0 ? -1 : 1, end = ball.x < 0 ? -1 : 1
+    // Posts and crossbar reflect before wall clamping so woodwork shots ricochet cleanly.
     if (Math.abs(ball.x) > END - BALL - pitch.post && (ball.y??0)<pitch.goalHeight+pitch.post) {
       if (reflect(ball, end * END, side * MOUTH, BALL + pitch.post, .84)) dampSpin(ball,CURL.impactRetention)
       if (Math.abs(ball.z)<=MOUTH) {
@@ -117,8 +132,30 @@ export function stepBall(ball: Football, players: readonly (Body & {windup?:numb
         }
       }
     }
+    const y = ball.y ?? 0
+    const restitution = y < pitch.wallHeight ? pitch.wallBounce : pitch.meshBounce
+    // Enclosed side walls (kickboard + upper cage mesh).
+    if (Math.abs(ball.z) + BALL > SIDE) {
+      ball.z = side * (SIDE - BALL)
+      if (ball.vz * side > 0) {
+        ball.vz = -ball.vz * restitution
+        dampSpin(ball, pitch.wallSpinDamp)
+        wallHit = true
+      }
+    }
+    // Enclosed end walls outside the goal mouth (or above the crossbar).
+    const inMouth = Math.abs(ball.z) + BALL <= MOUTH - pitch.post && y + 2 * BALL <= pitch.goalHeight - pitch.post
+    if (!inMouth && Math.abs(ball.x) + BALL > END) {
+      ball.x = end * (END - BALL)
+      if (ball.vx * end > 0) {
+        ball.vx = -ball.vx * restitution
+        dampSpin(ball, pitch.wallSpinDamp)
+        wallHit = true
+      }
+    }
     limit(ball)
   }
+  if (wallHit) onWall?.()
 }
 
 /** Plan one unobstructed curl at contact. Rotating the launch rotates the entire ground track. */

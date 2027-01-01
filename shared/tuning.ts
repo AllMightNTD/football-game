@@ -2,7 +2,7 @@
 export const CURL = {
   spinPerPower:.72, maxSpin:22, magnus:.075, decay:.72,
   maxMidpointRatio:.13, defaultSide:1, groundDecay:1.6,
-  bounceRetention:.84, impactRetention:.28, trail:true,
+  bounceRetention:.84, impactRetention:.28,
 }
 export const ASSIST = {
   enabled:true,
@@ -11,10 +11,24 @@ export const ASSIST = {
   facingCone:45, keyCone:40, laneRadius:.9, blockedPenalty:60, distancePenalty:.15,
   radius:{pass:.45,drivenPass:.52,oneTwo:.45,through:.72,loftThrough:1,threadedThrough:.76,loft:.85,drivenCross:.85,earlyCross:.92,lowCross:.72}, lead:true, marker:true,
   throughLead:4.8, maxFlight:2.8, receiveGrace:.28,
-  shotRange:21, goalAngle:62, cancelAngle:35, margin:.14, powerFactor:.5,
+  shotRange:21, goalAngle:62, cancelAngle:35, margin:.14,
   keeperOffset:.40, oppositeChance:{easy:.85,normal:.65,hard:.45},
 }
-export const POWER = { multiplier:1.27, degrees:3.5, windup:.52, cooldown:10, stamina:0 }
+export const TEAMWORK = {
+  max: 100,
+  durationSec: 15,
+  passGain: 8,
+  oneTwoGain: 12,
+  wallPassGain: 10,
+  tackleGain: 10,
+  feintGain: 8,
+  concedeGain: 15,
+  speedMult: 1.10,
+  turnMult: 1.12,
+  shotPowerMult: 1.08,
+  shotDevMult: .75,
+  staminaRecoverMult: 1.40,
+} as const
 export const SHOT_AIM = { enabled:true, maxCarryPull:10.5 }
 export const DRIBBLE = {
   enabled:true,
@@ -28,13 +42,13 @@ export const DRIBBLE = {
 }
 export const KICKOFF = {
   enabled:true,
-  circleRadius:4.2,
+  circleRadius:3.8,
   lockSeconds:.2,
   takerOffset:.92,
   botDelay:.65,
 }
 export type BarKind =
-  | 'instep' | 'power' | 'curl' | 'chip' | 'trivela' | 'long'
+  | 'instep' | 'curl' | 'chip' | 'trivela' | 'long'
   | 'pass' | 'oneTwo' | 'drivenPass'
   | 'through' | 'loftThrough' | 'threadedThrough'
   | 'loft' | 'drivenCross' | 'earlyCross' | 'lowCross'
@@ -55,7 +69,7 @@ export interface BarProfile {
 export const POWER_BAR = {
   enabled:true,
   timedFinishing:false,
-  position:'overhead' as 'overhead' | 'hud',
+  position:'hud' as 'overhead' | 'hud',
   tapSeconds:.12,
   showThreshold:.04,
   curve:'linear' as PowerCurve,
@@ -69,13 +83,11 @@ export const POWER_BAR = {
   staminaDrainPerSec:.07,
   staminaRecoverPerSec:.14,
   shotStaminaCost:.035,
-  powerStaminaCost:.09,
   maxWindupHoldSeconds:1.15,
   sweetSpotKeeperPenalty:{ easy:.22, normal:.15, hard:.09 } as Record<Difficulty, number>,
   profiles:{
     // Shooting (D)
     instep:          { fillSeconds:.78, maxPower:33.5, center:.65, halfWidth:.16, baseDev:.7 },
-    power:           { fillSeconds:.85, maxPower:42.5, center:.80, halfWidth:.12, baseDev:1.6 },
     curl:            { fillSeconds:.75, maxPower:30.0, center:.58, halfWidth:.15, baseDev:.8 },
     chip:            { fillSeconds:.85, maxPower:23.5, center:.52, halfWidth:.15, baseDev:1.0 },
     trivela:         { fillSeconds:.76, maxPower:31.5, center:.65, halfWidth:.15, baseDev:1.0 },
@@ -110,8 +122,10 @@ export const KEEPER = {
   hard:   { delay:.12, pace:6.2, reach:1.70, save:.94, catch:.81, error:.17 },
 }
 export const NET = { spring:112, damping:9, amplitude:.72, radius:1.2 }
-export const OUTFIELD = ['Cánh','Hậu vệ','Tiền đạo']
-export const fieldName = (slot:number) => ['Trúc Bạch','Ba Đình','Hồ Tây'][slot%3]!
+export const OUTFIELD = ['Hậu vệ', 'Cánh trái', 'Cánh phải', 'Tiền đạo'] as const
+export const ROLE_TAGS = ['DF', 'LW', 'RW', 'ST'] as const
+export const PLAYER_COLORS = ['#30d158', '#0a84ff', '#ffd60a', '#ff3b30'] as const
+export const fieldName = (slot:number) => ['Hậu vệ', 'Cánh trái', 'Cánh phải', 'Tiền đạo'][slot%4]!
 
 // One repeatable simulation stream. Only the LAN host advances it in multiplayer.
 export function draw(s:{seed:number}) {
