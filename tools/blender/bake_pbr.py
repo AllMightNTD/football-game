@@ -83,6 +83,16 @@ def _height_to_opengl_normal(height: np.ndarray, strength: float = 2.0) -> np.nd
     return np.clip(out, 0.0, 1.0).astype(np.float32)
 
 
+def _downsample_2x(arr: np.ndarray) -> np.ndarray:
+    """Clean 2x2 box-filter downsample for secondary Normal/Roughness maps (halves GPU bandwidth & GLB size)."""
+    h, w = arr.shape[:2]
+    if h < 512 or w < 512:
+        return arr
+    h2, w2 = (h // 2) * 2, (w // 2) * 2
+    sub = arr[:h2, :w2]
+    return sub.reshape(h2 // 2, 2, w2 // 2, 2, -1).mean(axis=(1, 3)).astype(np.float32)
+
+
 def _pack_blender_image(name: str, rgb_or_rgba: np.ndarray, colorspace: str = "sRGB") -> bpy.types.Image:
     if name in bpy.data.images:
         bpy.data.images.remove(bpy.data.images[name])
@@ -535,9 +545,9 @@ def _bake_skin_face(
 
     # Convert albedo (currently in perceptual sRGB range) cleanly to sRGB image + Normal + Roughness
     img_col = _pack_blender_image(f"Skin_Face_Albedo_{role}", np.clip(albedo, 0.0, 1.0), colorspace="sRGB")
-    img_nrm = _pack_blender_image(f"Skin_Face_Normal_{role}", _height_to_opengl_normal(height, strength=1.15), colorspace="Non-Color")
+    img_nrm = _pack_blender_image(f"Skin_Face_Normal_{role}", _downsample_2x(_height_to_opengl_normal(height, strength=1.15)), colorspace="Non-Color")
     rgh_rgb = np.repeat(np.clip(rough, 0.05, 0.96)[..., None], 3, axis=-1)
-    img_rgh = _pack_blender_image(f"Skin_Face_Rough_{role}", rgh_rgb, colorspace="Non-Color")
+    img_rgh = _pack_blender_image(f"Skin_Face_Rough_{role}", _downsample_2x(rgh_rgb), colorspace="Non-Color")
 
     mat = _make_pbr_material(
         "Skin_Face",
@@ -947,9 +957,9 @@ def _bake_volta_kit(
     height = np.where(in_wb, np.sin(VV * 540.0) * 0.16, height)
 
     img_col = _pack_blender_image(f"Volta_Kit_Albedo_{role}", np.clip(albedo, 0.0, 1.0), colorspace="sRGB")
-    img_nrm = _pack_blender_image(f"Volta_Kit_Normal_{role}", _height_to_opengl_normal(height, strength=1.55), colorspace="Non-Color")
+    img_nrm = _pack_blender_image(f"Volta_Kit_Normal_{role}", _downsample_2x(_height_to_opengl_normal(height, strength=1.55)), colorspace="Non-Color")
     rgh_rgb = np.repeat(np.clip(rough, 0.25, 0.96)[..., None], 3, axis=-1)
-    img_rgh = _pack_blender_image(f"Volta_Kit_Rough_{role}", rgh_rgb, colorspace="Non-Color")
+    img_rgh = _pack_blender_image(f"Volta_Kit_Rough_{role}", _downsample_2x(rgh_rgb), colorspace="Non-Color")
 
     mat = _make_pbr_material(
         "Volta_Kit",

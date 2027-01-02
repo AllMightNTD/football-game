@@ -31,49 +31,65 @@ function yieldToBrowser() {
   })
 }
 
+function isSoftwareWebGL(gl: WebGL2RenderingContext): boolean {
+  const dbg = gl.getExtension('WEBGL_debug_renderer_info')
+  const raw = String(
+    (dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)) ?? '',
+  )
+  return /swiftshader|llvmpipe|software|basic render/i.test(raw)
+}
+
 export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasElement, state: Practice) {
   const compact = matchMedia('(pointer: coarse)').matches
   const context = canvas.getContext('webgl2', {
     antialias: false, alpha: false, powerPreference: 'high-performance',
   })
   if (!context) throw Error('Cần bật WebGL 2 để hiển thị sân 3D.')
+  const softwareGpu = isSoftwareWebGL(context)
   const renderer = new WebGLRenderer({ canvas, context })
   renderer.toneMapping = ACESFilmicToneMapping
   renderer.toneMappingExposure = 1.06
-  const queue = renderQueue(context)
+  const queue = renderQueue(context, softwareGpu ? 20 : 60, softwareGpu ? 1 : 2, softwareGpu ? 45 : 0)
   renderer.info.autoReset = false
   const scene = new Scene()
   const camera = new PerspectiveCamera(CAMERA.fov, 1, .15, 190)
 
-  // Lightweight stadium studio IBL for natural PBR skin, eye cornea, fabric & sneaker specular shading
-  const pmrem = new PMREMGenerator(renderer)
-  const envTarget = pmrem.fromScene(new RoomEnvironment(), 0.04)
-  pmrem.dispose()
-  scene.environment = envTarget.texture
-  scene.environmentIntensity = 0.52
+  // Real GPUs use PMREMGenerator RoomEnvironment IBL for natural PBR skin, cornea & fabric sheen;
+  // software rasterizers skip cubemap IBL baking/sampling to stay responsive under multi-tab CPU rendering.
+  let envTarget: WebGLRenderTarget | undefined
+  if (!softwareGpu) {
+    const pmrem = new PMREMGenerator(renderer)
+    envTarget = pmrem.fromScene(new RoomEnvironment(), 0.04)
+    pmrem.dispose()
+    scene.environment = envTarget.texture
+    scene.environmentIntensity = 0.52
+  }
 
-  // Clean floodlit evening Volta stadium lighting + subtle cyan/magenta street-arena rims
-  const keyLight = new DirectionalLight(0xf6f9ff, 1.85)
+  // Clean floodlit evening Volta stadium lighting + cool street-arena rim (2 directional lights for fast PBR!)
+  const keyLight = new DirectionalLight(0xf6f9ff, softwareGpu ? 2.05 : 1.92)
   keyLight.position.set(-12, 22, 10)
-  const fillLight = new DirectionalLight(0xcde2ff, 0.52)
-  fillLight.position.set(14, 16, -12)
-  const rimCyan = new DirectionalLight(0x4be3ff, 0.34)
-  rimCyan.position.set(-16, 8, -14)
-  const rimMagenta = new DirectionalLight(0xe855c5, 0.24)
-  rimMagenta.position.set(16, 7, 14)
-  const hemi = new HemisphereLight(0xeef4ff, 0x1b2b22, 0.92)
-  scene.add(keyLight, fillLight, rimCyan, rimMagenta, hemi)
+  const fillLight = new DirectionalLight(0x88dcff, softwareGpu ? 0.68 : 0.58)
+  fillLight.position.set(14, 14, -14)
+  const hemi = new HemisphereLight(0xeef4ff, 0x1b2b22, softwareGpu ? 1.18 : 0.96)
+  scene.add(keyLight, fillLight, hemi)
 
   const response = await fetch('/models/catalog.json')
   if (!response.ok) throw Error('Chưa có bộ mẫu cầu thủ.')
   const { models, animations }: CharacterCatalog = await response.json()
-  const decoder = new DRACOLoader().setDecoderPath('/draco/').setWorkerLimit(1)
+  const decoder = new DRACOLoader().setDecoderPath('/draco/').setWorkerLimit(softwareGpu ? 1 : 2)
   const loader = new GLTFLoader().setDRACOLoader(decoder)
-  const [assets, turf] = await Promise.all([
-    Promise.all(models.map(m => loadModel(loader, m.role, m.sha256))),
-    loadTurf(!compact),
-    document.fonts.load('700 18px "Be Vietnam Pro"'),
-  ]).finally(() => decoder.dispose())
+  const turfPromise = loadTurf(!compact)
+  const fontPromise = document.fonts.load('700 18px "Be Vietnam Pro"')
+  const assets: Awaited<ReturnType<typeof loadModel>>[] = []
+  try {
+    for (const m of models) {
+      assets.push(await loadModel(loader, m.role, m.sha256))
+      await yieldToBrowser()
+    }
+  } finally {
+    decoder.dispose()
+  }
+  const [turf] = await Promise.all([turfPromise, fontPromise])
 
   const { arena: stadium, goalThreads } = buildVoltaCage(turf)
   const ripple = netMotion(goalThreads, matchMedia('(prefers-reduced-motion: reduce)').matches)
@@ -93,10 +109,17 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
     const index = models.findIndex(m => m.role === player.role)
     const model = models[index]!, asset = assets[index]!
     const body = clone(asset.scene)
+    // Share a single Skeleton & boneTexture across all 4 SkinnedMesh primitives of a player (4x fewer GPU matrix uploads!)
+    let sharedSkeleton: SkinnedMesh['skeleton'] | undefined
+    body.traverse(obj => {
+      if (!(obj instanceof SkinnedMesh)) return
+      if (!sharedSkeleton) sharedSkeleton = obj.skeleton
+      else obj.bind(sharedSkeleton, obj.bindMatrix)
+    })
     const slide = slidePose(body)
     const layer = poseLayer(body)
     const motion = createMotion(body, asset.animations, animations)
-    applyKitMaterial(body, model.outfit.shirtColor, player.team, !!player.keeper, skins)
+    applyKitMaterial(body, model.outfit.shirtColor, player.team, !!player.keeper, skins, softwareGpu)
     const contact = shadow(1.42, .92)
     const cast = shadow(2.05, 1.15)
     cast.rotation.y = .62
@@ -162,7 +185,7 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
   let width = 0, height = 0, positionX = 0, positionZ = 0
   const marker = new Vector3()
   const labels = state.players.map(() => ({ x: 0, y: 0, w: 0 }))
-  let quality = budget.auto.start, elapsed = 0, frames = 0, stable = 0, warmup = .3
+  let quality = softwareGpu ? budget.fast.start : budget.auto.start, elapsed = 0, frames = 0, stable = 0, warmup = .3
 
   function adapt(dt: number) {
     if (!dt || document.hidden) { elapsed = frames = stable = 0; return }
@@ -175,7 +198,7 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
     stable = fps > 55 ? stable + 1 : 0
     if (fps < 23) quality = Math.max(.55, quality - .22)
     else if (fps < 48) quality = Math.max(Math.min(quality, .75), quality - (fps < 33 ? .18 : .10))
-    else if (stable >= 6) { quality = Math.min(budget.auto.max, quality + .1); stable = 0 }
+    else if (stable >= 6) { quality = Math.min(softwareGpu ? budget.fast.max : budget.auto.max, quality + .1); stable = 0 }
     quality = Math.round(quality * 100) / 100
     frames = elapsed = 0
     if (quality !== before) resize()
@@ -184,7 +207,7 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
   function resize() {
     width = Math.max(1, canvas.clientWidth)
     height = Math.max(1, canvas.clientHeight)
-    const scale = pixelScales(width, height, devicePixelRatio, compact, 'auto', quality)
+    const scale = pixelScales(width, height, devicePixelRatio, compact, softwareGpu ? 'fast' : 'auto', quality)
     renderer.setDrawingBufferSize(width, height, scale.scene)
     scene.background = null
     cache.setSize(1, 1)
@@ -409,7 +432,7 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
   function dispose() {
     queue.dispose()
     cache.dispose()
-    envTarget.dispose()
+    envTarget?.dispose()
     scene.environment = null
     scene.add(stadium)
     const released = new Set<object>()

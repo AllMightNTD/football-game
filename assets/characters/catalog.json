@@ -1,5 +1,5 @@
 {
-  "builtAt": "2027-01-02T08:04:05.008Z",
+  "builtAt": "2027-01-02T08:52:50.974Z",
   "specHash": "e506e1e9d81cc2d38d9717f762903df8ad48eb26d2dc73c0445ef6ab5ee3cdb5",
   "animations": {
     "fps": 24,
@@ -72,9 +72,9 @@
       ],
       "bones": 58,
       "clips": 8,
-      "sha256": "cd387d019bcab32db147555b3f8d9547a17b50f4f3e2467924eb631436073709",
-      "bytes": 2686156,
-      "triangles": 32152
+      "sha256": "70d35b14b774f02b828f31d560e0b3f9112cab18af982092544a0d207fad8905",
+      "bytes": 1273324,
+      "triangles": 17120
     },
     {
       "role": "defender",
@@ -109,9 +109,9 @@
       ],
       "bones": 58,
       "clips": 8,
-      "sha256": "a5202f93637e93285b97a74851906799c8bd31f98458de259eeb522bc18a468b",
-      "bytes": 2663568,
-      "triangles": 32298
+      "sha256": "f26e34a82ce1d08960e9e8bed541b7bcc7e5652c477895982574ec92f06c9509",
+      "bytes": 1263808,
+      "triangles": 17386
     },
     {
       "role": "striker",
@@ -147,9 +147,9 @@
       ],
       "bones": 58,
       "clips": 8,
-      "sha256": "2aed40418f5f77fca58e07b72f3609a90286b85f7abc1e519f5c60890edf6769",
-      "bytes": 2667648,
-      "triangles": 32298
+      "sha256": "ed606ba88880c170a594d6abce1e883bb1aca0f7e9f3d029d1c763ac056daa70",
+      "bytes": 1267608,
+      "triangles": 17386
     }
   ]
 }

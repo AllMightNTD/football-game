@@ -18,25 +18,31 @@ export function pixelScales(width:number,height:number,dpr:number,compact:boolea
 
 // One fence per submitted frame, with at most two frames outstanding. Query
 // without blocking. Input and the fixed physics clock keep running while busy.
-export function renderQueue(gl:WebGL2RenderingContext) {
+export function renderQueue(gl:WebGL2RenderingContext, maxFps = 60, maxInFlight = 2, cooldownMs = 0) {
   const waiting:WebGLSync[]=[]
   let due=0
-  const interval=1000/60
+  const interval=1000/maxFps
   function ready(now:number) {
     if (now+.5<due || gl.isContextLost()) return false
+    let finished=false
     while(waiting.length) {
       const first=waiting[0]!
       if(gl.clientWaitSync(first,0,0)===gl.TIMEOUT_EXPIRED) break
       gl.deleteSync(first)
       waiting.shift()
+      finished=true
     }
-    if(waiting.length>=2) return false
+    if(waiting.length>=maxInFlight) return false
+    if(finished && cooldownMs>0) {
+      due=now+cooldownMs
+      return false
+    }
     // Retain fractional frame time on high-refresh displays, never queue catch-up draws.
     due=now-due>=interval?now+interval:due+interval
     return true
   }
   function submitted() {
-    if(waiting.length>=2) return
+    if(waiting.length>=maxInFlight) return
     const fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0)
     if(fence) waiting.push(fence)
   }

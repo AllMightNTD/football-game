@@ -47,6 +47,35 @@ def _patch_glb_hair_alpha_mask(glb_path: Path) -> None:
     glb_path.write_bytes(header + new_json + bin_chunk)
 
 
+def _decimate_mesh(obj: bpy.types.Object, ratio: float, protect_z_above: float | None = None) -> None:
+    """Clean UV-preserving collapse decimation targeting the 12K-16K game-ready triangle budget."""
+    if obj is None or obj.type != "MESH" or len(obj.data.polygons) < 120:
+        return
+    vg_name = None
+    if protect_z_above is not None:
+        vg_name = "__ProtectDetail"
+        vg = obj.vertex_groups.new(name=vg_name)
+        protected = [v.index for v in obj.data.vertices if v.co.z >= protect_z_above or abs(v.co.x) >= 0.47]
+        if protected:
+            vg.add(protected, 1.0, 'REPLACE')
+    bpy.ops.object.select_all(action='DESELECT')
+    obj.select_set(True)
+    bpy.context.view_layer.objects.active = obj
+    mod = obj.modifiers.new("GameRetopo", 'DECIMATE')
+    mod.decimate_type = 'COLLAPSE'
+    mod.ratio = ratio
+    mod.use_collapse_triangulate = False
+    if vg_name is not None:
+        mod.vertex_group = vg_name
+        mod.invert_vertex_group = True
+    bpy.ops.object.modifier_apply(modifier=mod.name)
+    if vg_name is not None and vg_name in obj.vertex_groups:
+        obj.vertex_groups.remove(obj.vertex_groups[vg_name])
+    obj.select_set(False)
+    for p in obj.data.polygons:
+        p.use_smooth = True
+
+
 def _scale_all_meshes(objs: list[bpy.types.Object], scale: float, z_shift: float) -> None:
     """Apply exact uniform scale & ground shift directly in mesh vertex space (identity world transforms!)."""
     for obj in objs:
@@ -91,9 +120,9 @@ def build_role(preset: dict, animations: dict, out: Path, tex_size: int = 1024) 
     # 2. Tailor 3D garments & sculpted multi-part futsal shoes (and GK gloves if keeper)
     parts_map = garments.build_volta_garments(body, preset)
 
-    # 3. Build layered alpha-mapped frosted curly Hair Cards (exact crown z = 1.855 before role scaling)
+    # 3. Build layered alpha-mapped frosted curly Hair Cards (512x512 RGBA PNG cuts GLB by >800 KB while staying 5x supersampled!)
     hair_seed = 10 if role == "striker" else (4 if role == "defender" else 1)
-    hair_obj, hair_mat = hair_cards.build_volta_hair(body, target_top_z=1.855, tex_size=tex_size, seed=hair_seed)
+    hair_obj, hair_mat = hair_cards.build_volta_hair(body, target_top_z=1.855, tex_size=512, seed=hair_seed)
 
     # 4. Cull completely hidden body faces under opaque garments to eliminate skin poke-through & cut tris
     lm_raw = {k: Vector(v) for k, v in json.loads(body["landmarks"]).items()}
@@ -112,6 +141,20 @@ def build_role(preset: dict, animations: dict, out: Path, tex_size: int = 1024) 
         "height": target_h,
     }
     bake_pbr.bake_character_pbr(parts_map, pbr_preset, hair_mat=hair_mat, tex_size=tex_size)
+
+    # 5b. Uniform UV-preserving decimation across all islands (NEVER vertex-group inverted, which starves isolated knee islands!)
+    _decimate_mesh(body, ratio=0.52, protect_z_above=None)
+    _decimate_mesh(eye_l, ratio=0.30)
+    _decimate_mesh(eye_r, ratio=0.30)
+    for gname, r_dec in (("Jersey", 0.44), ("Shorts", 0.44), ("ArmSleeve.R", 0.46), ("Sock.L", 0.46), ("Sock.R", 0.46), ("Glove.L", 0.50), ("Glove.R", 0.50), ("Shoe.L", 0.72), ("Shoe.R", 0.72)):
+        if gname in parts_map:
+            _decimate_mesh(parts_map[gname], ratio=r_dec)
+
+    # Guard against accidental island collapse: both bare knees MUST retain dense anatomical skin vertices!
+    knee_l_v = sum(1 for v in body.data.vertices if v.co.x > 0.04 and 0.42 <= v.co.z <= 0.62)
+    knee_r_v = sum(1 for v in body.data.vertices if v.co.x < -0.04 and 0.42 <= v.co.z <= 0.62)
+    if knee_l_v < 80 or knee_r_v < 80:
+        raise ValueError(f"{role}: knee mesh collapsed after decimation (L={knee_l_v}, R={knee_r_v})")
 
     # 6. Normalize exact ground contact (min_z = 0.000000) and exact preset height (max_z = target_h)
     runtime_parts = list(parts_map.values())

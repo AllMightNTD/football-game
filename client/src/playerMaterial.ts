@@ -155,6 +155,7 @@ export function applyKitMaterial(
   team: Team,
   isKeeper: boolean,
   cache?: Map<BufferGeometry, BufferGeometry>,
+  softwareGpu = false,
 ) {
   let jerseyNumber = isKeeper ? 1 : 10
   body.traverse(obj => {
@@ -166,13 +167,22 @@ export function applyKitMaterial(
     configureTexture(mat.normalMap)
     configureTexture(mat.roughnessMap)
     configureTexture(mat.aoMap)
+    // Hardware GPUs render full tangent-space normalMap + roughnessMap; software CPU rasterizers skip per-fragment
+    // tangent-space normal perturbation to prevent shader-compile & fillrate stalls under multi-tab rendering.
+    if (softwareGpu && mat.normalMap) {
+      mat.normalMap = null
+      mat.needsUpdate = true
+    }
 
     if (mat.name === 'Hair_Cards') {
-      mat.side = DoubleSide
-      mat.alphaTest = 0.42
-      mat.transparent = false
-      mat.depthWrite = true
-      mat.needsUpdate = true
+      const targetSide = softwareGpu ? FrontSide : DoubleSide
+      if (mat.side !== targetSide || mat.alphaTest !== 0.42 || mat.transparent || !mat.depthWrite) {
+        mat.side = targetSide
+        mat.alphaTest = 0.42
+        mat.transparent = false
+        mat.depthWrite = true
+        mat.needsUpdate = true
+      }
       return mat
     }
 

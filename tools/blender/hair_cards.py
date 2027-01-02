@@ -537,11 +537,11 @@ def build_volta_hair(
             ))
 
     golden_angle = math.pi * (3.0 - math.sqrt(5.0))
-    n_interior = 242
+    n_interior = 176
     card_idx = 0
 
-    # A. Tight Hairline Perimeter Ring (48 overlapping domed curls along exact high-fade edge!)
-    n_perim = 48
+    # A. Tight Hairline Perimeter Ring (40 overlapping domed curls along exact high-fade edge!)
+    n_perim = 40
     for ip in range(n_perim):
         az = (ip / float(n_perim)) * math.tau + float(rng.uniform(-0.02, 0.02))
         hx = math.sin(az)
@@ -600,8 +600,8 @@ def build_volta_hair(
         rot_ang = float(rng.uniform(0.0, math.tau))
         tang = (Matrix.Rotation(rot_ang, 3, nrm) @ ref_t).normalized()
 
-        w_p = (0.025 + 0.012 * elev_t) * (1.0 - 0.16 * is_back) * float(rng.uniform(0.90, 1.12))
-        h_p = (0.024 + 0.011 * elev_t) * (1.0 - 0.16 * is_back) * float(rng.uniform(0.90, 1.12))
+        w_p = (0.028 + 0.013 * elev_t) * (1.0 - 0.16 * is_back) * float(rng.uniform(0.90, 1.12))
+        h_p = (0.027 + 0.012 * elev_t) * (1.0 - 0.16 * is_back) * float(rng.uniform(0.90, 1.12))
         dome_d = (0.0070 + 0.0060 * elev_t) * (1.0 - 0.18 * is_back)
 
         # Keep tilt gentle (<= 38 deg) so cards NEVER appear edge-on like thin blades!

@@ -42,9 +42,10 @@ def pose(name: str, t: float) -> tuple[Rotations, Vector]:
 
     def arm(side: str, swing: float, spread: float, elbow: float, turn: float = 0.0) -> None:
         sign = 1 if side == ".L" else -1
-        # MPFB2 A-pose starts arms ~44° down from horizontal -> natural rest offset cleanly relaxes shoulders!
-        r["Shoulder" + side] = (swing * 0.08, -sign * (spread * 0.14), -sign * turn * 0.10)
-        r["UpperArm" + side] = (swing, -sign * spread, -sign * turn)
+        # MPFB2 bind pose is a 41-degree A-pose; drop arms -20 deg so idle/run arms hang naturally without clipping hips!
+        adj_spread = spread - 20.0
+        r["Shoulder" + side] = (swing * 0.08, -sign * (adj_spread * 0.14), -sign * turn * 0.10)
+        r["UpperArm" + side] = (swing, -sign * adj_spread, -sign * turn)
         r["LowerArm" + side] = (-elbow, 0.0, 0.0)
 
     def leg(side: str, thigh: float, knee: float, pitch: float = 0.0,
@@ -68,7 +69,7 @@ def pose(name: str, t: float) -> tuple[Rotations, Vector]:
         scarf = 7.0 * math.sin(wave - 0.9)
         for sign, side in SIDES:
             leg(side, -5.0 + 1.5 * breath, 10.0 - 3.0 * breath)
-            arm(side, 3.0 + sign * 2.0 * breath, -7.0 + 2.0 * breath, 16.0 + 3.0 * math.cos(wave))
+            arm(side, 4.0 + sign * 2.0 * breath, -3.0 + 2.0 * breath, 22.0 + 3.0 * math.cos(wave))
 
     elif name in ("run", "sprint"):
         fast = name == "sprint"
