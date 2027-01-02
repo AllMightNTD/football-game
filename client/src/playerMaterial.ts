@@ -1,116 +1,139 @@
 import {
-  CanvasTexture, FrontSide, LinearMipmapNearestFilter, MeshStandardMaterial, SRGBColorSpace, SkinnedMesh,
+  CanvasTexture, DoubleSide, FrontSide, LinearMipmapNearestFilter, MeshStandardMaterial, SRGBColorSpace, SkinnedMesh,
   type BufferGeometry, type Object3D, type Texture,
 } from 'three'
 import type { Team } from '../../shared/physics.ts'
 
 const awayMaterialCache = new WeakMap<object, Map<string, MeshStandardMaterial>>()
 
-/**
- * Paint ONLY the top-left 512x512 Jersey quadrant on top of the player's unified 1024x1024 PBR atlas,
- * preserving 100% of the sculpted face/skin, frosted curly hair, shorts, compression sleeve, socks & futsal shoes
- * while keeping EVERY player at 1 single SkinnedMesh draw call!
- */
-function awayAtlasTexture(baseMap: Texture, number: number, isKeeper: boolean): CanvasTexture {
+function configureTexture(tex: Texture | null | undefined) {
+  if (!tex) return
+  tex.minFilter = LinearMipmapNearestFilter
+  tex.anisotropy = 1
+}
 
-  const full = 512
-  const size = 256
+/**
+ * Pixel-accurate Away Volta Kit Albedo derived directly from the Blender-baked Volta_Kit_Albedo!
+ * Preserves 100% of the real graffiti strokes, lightning shards, embroidered VOLTA chest/thigh crests,
+ * back/sleeve numbers, and aligns 1:1 with the baked cloth normalMap and roughnessMap.
+ *
+ * - Away Outfield: Crisp Ice-White & Electric Royal-Blue / Cyan Volta Live Away kit (with royal-navy compression sleeve).
+ * - Away GK:       Vibrant Solar Amber-Gold & Carbon-Black Volta Away GK kit.
+ */
+function awayVoltaKitTexture(baseMap: Texture, isKeeper: boolean): CanvasTexture {
+  const size = 512
   const canvas = document.createElement('canvas')
-  canvas.width = full
-  canvas.height = full
+  canvas.width = size
+  canvas.height = size
   const ctx = canvas.getContext('2d')!
 
-  // Copy the entire Blender-packed 512x512 character atlas first (face, skin, hair, shorts, socks, boots, laces!)
-  if (baseMap.image) ctx.drawImage(baseMap.image as CanvasImageSource, 0, 0, full, full)
+  if (baseMap.image) ctx.drawImage(baseMap.image as CanvasImageSource, 0, 0, size, size)
+  const img = ctx.getImageData(0, 0, size, size)
+  const data = img.data
 
-  // Overpaint ONLY the top-left 512x512 Jersey quadrant (Blender v in [0.5..1.0] -> canvas y in [0..512])
-  ctx.save()
-  ctx.beginPath()
-  ctx.rect(0, 0, size, size)
-  ctx.clip()
+  // glTF image orientation (flipY=false): y=0..56% = Jersey+Collar, y=56%..100% = Shorts, Socks, Left Sleeve, ArmSleeve.R, Wristband.L
+  const jerseyCutoffY = Math.floor(size * 0.56)
+  const sleeveSplitX = Math.floor(size * 0.75)
+  const lSleeveBottomY = Math.floor(size * 0.72)
+  const armSleeveBottomY = Math.floor(size * 0.87)
 
-  const poly = (pts: [number, number][], fill: string, alpha = 1) => {
-    ctx.save()
-    ctx.globalAlpha = alpha
-    ctx.fillStyle = fill
-    ctx.beginPath()
-    pts.forEach(([u, v], i) => {
-      const x = u * size, y = (1 - v) * size
-      if (i === 0) ctx.moveTo(x, y)
-      else ctx.lineTo(x, y)
-    })
-    ctx.closePath()
-    ctx.fill()
-    ctx.restore()
+  for (let y = 0; y < size; y++) {
+    const inJerseyTop = y < jerseyCutoffY
+    for (let x = 0; x < size; x++) {
+      const idx = (y * size + x) * 4
+      const r = data[idx]!
+      const g = data[idx + 1]!
+      const b = data[idx + 2]!
+      const maxC = Math.max(r, g, b)
+      const minC = Math.min(r, g, b)
+      const sat = maxC - minC
+      const lum = (r * 0.299 + g * 0.587 + b * 0.114) / 255
+
+      const inLeftShortSleeve = !inJerseyTop && x >= sleeveSplitX && y < lSleeveBottomY
+      const inArmSleeve = !inJerseyTop && x >= sleeveSplitX && y >= lSleeveBottomY && y < armSleeveBottomY
+      const inWristband = !inJerseyTop && x >= sleeveSplitX && y >= armSleeveBottomY
+
+      if (inWristband) {
+        // Clean light-grey/white athletic wrist wrap for Away
+        data[idx] = isKeeper ? 220 : 210
+        data[idx + 1] = isKeeper ? 165 : 220
+        data[idx + 2] = isKeeper ? 40 : 235
+        continue
+      }
+      if (inArmSleeve) {
+        // Sleek deep navy (outfield) or matte black (GK) compression sleeve
+        data[idx] = isKeeper ? 24 : 22
+        data[idx + 1] = isKeeper ? 24 : 36
+        data[idx + 2] = isKeeper ? 28 : 68
+        continue
+      }
+
+      if (isKeeper) {
+        // Away GK: Emerald/Lime accents -> Vibrant Solar Amber-Gold (#f59e0b / #fde047), carbon base stays dark!
+        if (sat > 24) {
+          const strength = Math.min(1, sat / 140)
+          const nr = Math.min(255, Math.round(lum * 285 + strength * 60))
+          const ng = Math.min(255, Math.round(lum * 195 + strength * 25))
+          const nb = Math.min(255, Math.round(lum * 45))
+          data[idx] = nr
+          data[idx + 1] = ng
+          data[idx + 2] = nb
+        }
+      } else if (inJerseyTop || inLeftShortSleeve) {
+        // Away Outfield Jersey: Invert carbon-black base -> crisp Ice-White (#ecf2fa) so Home (Black) vs Away (White/Blue) pops instantly!
+        if (sat < 26 && lum < 0.34) {
+          // Matte black jersey mesh -> crisp athletic ice-white knit
+          const lift = Math.round(226 + lum * 75)
+          data[idx] = Math.min(248, lift)
+          data[idx + 1] = Math.min(251, lift + 4)
+          data[idx + 2] = Math.min(255, lift + 10)
+        } else if (sat < 28 && lum >= 0.70) {
+          // Crisp white back/sleeve numbers -> deep Royal-Navy numbers on the white away shirt!
+          data[idx] = 16
+          data[idx + 1] = 44
+          data[idx + 2] = 112
+        } else if (sat >= 26) {
+          // Cyan/Violet/Magenta lightning shards & VOLTA graffiti -> Electric Royal-Blue & Deep Cobalt-Cyan!
+          const isMagenta = r > b * 0.92 && r > g * 1.25
+          const isCyan = g > r * 1.25 && b > r * 1.25
+          if (isMagenta) {
+            data[idx] = Math.round(14 + lum * 35)
+            data[idx + 1] = Math.round(82 + lum * 95)
+            data[idx + 2] = Math.min(255, Math.round(188 + lum * 70))
+          } else if (isCyan) {
+            data[idx] = Math.round(12 + lum * 28)
+            data[idx + 1] = Math.round(135 + lum * 85)
+            data[idx + 2] = Math.min(255, Math.round(212 + lum * 45))
+          } else {
+            // Violet shards -> Deep Royal Navy-Blue
+            data[idx] = Math.round(20 + lum * 42)
+            data[idx + 1] = Math.round(52 + lum * 68)
+            data[idx + 2] = Math.min(255, Math.round(142 + lum * 95))
+          }
+        }
+      } else {
+        // Away Shorts & Crew Socks: Crisp Deep Royal-Navy base with crisp Ice-White & Electric-Cyan chevron trims!
+        if (sat < 26 && lum < 0.34) {
+          data[idx] = Math.round(18 + lum * 38)
+          data[idx + 1] = Math.round(34 + lum * 58)
+          data[idx + 2] = Math.round(74 + lum * 95)
+        } else if (sat >= 26) {
+          const isCyan = g > r * 1.25
+          if (isCyan) {
+            data[idx] = 236
+            data[idx + 1] = 244
+            data[idx + 2] = 255
+          } else {
+            data[idx] = 42
+            data[idx + 1] = 175
+            data[idx + 2] = 245
+          }
+        }
+      }
+    }
   }
 
-  const base = isKeeper ? '#e69500' : '#edf3fa'
-  const dark = isKeeper ? '#131620' : '#0f2347'
-  const primary = isKeeper ? '#1c2436' : '#1d6fe8'
-  const accent = isKeeper ? '#28d5e5' : '#00b4d8'
-  const flash = isKeeper ? '#fff3b0' : '#c8ff2e'
-
-  ctx.fillStyle = base
-  ctx.fillRect(0, 0, size, size)
-
-  // Front angular Volta street shards
-  poly([[0.02, 0.52], [0.22, 0.76], [0.35, 0.60], [0.14, 0.30]], primary, 0.90)
-  poly([[0.22, 0.42], [0.46, 0.74], [0.49, 0.42], [0.28, 0.14]], dark, 0.88)
-  poly([[0.06, 0.08], [0.24, 0.30], [0.17, 0.02]], primary, 0.85)
-  poly([[0.27, 0.76], [0.37, 0.76], [0.20, 0.50], [0.16, 0.55]], accent, 0.92)
-  poly([[0.26, 0.16], [0.43, 0.40], [0.41, 0.26], [0.29, 0.06]], accent, 0.92)
-  poly([[0.27, 0.44], [0.39, 0.52], [0.37, 0.48], [0.26, 0.40]], flash, 0.95)
-  poly([[0.03, 0.62], [0.14, 0.72], [0.15, 0.67], [0.05, 0.57]], flash, 0.92)
-
-  // VOLTA chest crest on left pectoral
-  poly([[0.315, 0.605], [0.343, 0.589], [0.339, 0.543], [0.315, 0.523], [0.291, 0.543], [0.287, 0.589]], accent)
-  poly([[0.315, 0.595], [0.335, 0.583], [0.332, 0.549], [0.315, 0.533], [0.298, 0.549], [0.295, 0.583]], dark)
-
-  // Stylized VOLTA chest graphic
-  ctx.save()
-  ctx.translate(size * 0.25, size * (1 - 0.39))
-  ctx.rotate(-0.18)
-  ctx.font = '900 18px "Be Vietnam Pro", sans-serif'
-  ctx.textAlign = 'center'
-  ctx.textBaseline = 'middle'
-  ctx.fillStyle = dark
-  ctx.fillText('VOLTA', 1, 1)
-  ctx.fillStyle = isKeeper ? '#fff8d6' : '#ffffff'
-  ctx.fillText('VOLTA', 0, 0)
-  ctx.restore()
-
-  // Back geometric accents + bold back number
-  poly([[0.52, 0.58], [0.72, 0.76], [0.64, 0.42], [0.51, 0.34]], primary, 0.85)
-  poly([[0.82, 0.76], [0.98, 0.58], [0.96, 0.28], [0.78, 0.50]], dark, 0.82)
-  poly([[0.53, 0.12], [0.76, 0.22], [0.62, 0.02]], accent, 0.85)
-  poly([[0.80, 0.05], [0.97, 0.26], [0.93, 0.03]], primary, 0.85)
-
-  ctx.save()
-  ctx.font = '900 58px "Be Vietnam Pro", sans-serif'
-  ctx.textAlign = 'center'
-  ctx.textBaseline = 'middle'
-  ctx.lineWidth = 4
-  ctx.strokeStyle = dark
-  ctx.strokeText(String(number), size * 0.75, size * (1 - 0.45))
-  ctx.fillStyle = isKeeper ? '#fff8e6' : '#1d6fe8'
-  ctx.fillText(String(number), size * 0.75, size * (1 - 0.45))
-  ctx.restore()
-
-  // V-neck collar trim & sleeves strip
-  poly([[0.19, 0.74], [0.25, 0.665], [0.31, 0.74], [0.31, 0.78], [0.19, 0.78]], dark)
-  for (const ox of [0.0, 0.5]) {
-    poly([[ox, 0.78], [ox + 0.5, 0.78], [ox + 0.5, 1.0], [ox, 1.0]], base)
-    poly([[ox + 0.02, 0.81], [ox + 0.22, 0.99], [ox + 0.32, 0.99], [ox + 0.12, 0.81]], primary, 0.90)
-    poly([[ox + 0.16, 0.81], [ox + 0.34, 0.99], [ox + 0.40, 0.99], [ox + 0.22, 0.81]], accent, 0.90)
-    poly([[ox, 0.78], [ox + 0.5, 0.78], [ox + 0.5, 0.815], [ox, 0.815]], dark)
-  }
-  ctx.font = '900 22px "Be Vietnam Pro", sans-serif'
-  ctx.textAlign = 'center'
-  ctx.textBaseline = 'middle'
-  ctx.fillStyle = dark
-  ctx.fillText(String(number), size * 0.25, size * (1 - 0.90))
-  ctx.restore()
-
+  ctx.putImageData(img, 0, 0)
   const tex = new CanvasTexture(canvas)
   tex.colorSpace = SRGBColorSpace
   tex.minFilter = LinearMipmapNearestFilter
@@ -120,8 +143,11 @@ function awayAtlasTexture(baseMap: Texture, number: number, isKeeper: boolean): 
 }
 
 /**
- * Keep every player at 1 single FrontSide SkinnedMesh draw call using the unified 512x512 Blender PBR atlas.
- * Home wears the exact hero Volta Live black/cyan/purple/magenta kit; Away shares a cached material swapping only the jersey quadrant.
+ * Configure all 4 PBR character materials (Skin_Face, Hair_Cards, Volta_Kit, Futsal_Shoes) for real-time WebGL2:
+ * - Preserves baked Albedo (map), OpenGL Tangent-Space normalMap, and roughnessMap.
+ * - Enforces Hair_Cards alphaTest=0.42, DoubleSide, depthWrite=true, transparent=false (zero sorting flicker).
+ * - Enforces FrontSide + anisotropy=1 on all closed opaque meshes for fast 60fps & SwiftShader performance.
+ * - For Away team (team === 1), clones ONLY Volta_Kit (cached per pitchView) and swaps ONLY .map to Away Albedo.
  */
 export function applyKitMaterial(
   body: Object3D,
@@ -135,28 +161,55 @@ export function applyKitMaterial(
     if (typeof obj.userData?.number === 'number') jerseyNumber = obj.userData.number
   })
 
-  body.traverse(obj => {
-    if (!(obj instanceof SkinnedMesh)) return
-    obj.frustumCulled = false
-    const mat = obj.material
-    if (!(mat instanceof MeshStandardMaterial) || !mat.map) return
+  const processMat = (mat: MeshStandardMaterial): MeshStandardMaterial => {
+    configureTexture(mat.map)
+    configureTexture(mat.normalMap)
+    configureTexture(mat.roughnessMap)
+    configureTexture(mat.aoMap)
+
+    if (mat.name === 'Hair_Cards') {
+      mat.side = DoubleSide
+      mat.alphaTest = 0.42
+      mat.transparent = false
+      mat.depthWrite = true
+      mat.needsUpdate = true
+      return mat
+    }
+
     mat.side = FrontSide
-    mat.map.minFilter = LinearMipmapNearestFilter
-    if (team === 1) {
+
+    if (team === 1 && mat.name === 'Volta_Kit' && mat.map) {
       const key = `${isKeeper ? 'gk' : 'out'}-${jerseyNumber}`
       const bucket = cache
-        ? (awayMaterialCache.get(cache) ?? (() => { const m = new Map<string, MeshStandardMaterial>(); awayMaterialCache.set(cache, m); return m })())
+        ? (awayMaterialCache.get(cache) ?? (() => {
+            const m = new Map<string, MeshStandardMaterial>()
+            awayMaterialCache.set(cache, m)
+            return m
+          })())
         : undefined
       let awayMat = bucket?.get(key)
       if (!awayMat) {
         awayMat = mat.clone()
         awayMat.side = FrontSide
-        awayMat.map = awayAtlasTexture(mat.map, jerseyNumber, isKeeper)
+        awayMat.map = awayVoltaKitTexture(mat.map, isKeeper)
         awayMat.color.setHex(0xffffff)
+        // Preserve baked cloth normalMap & roughnessMap untouched!
         awayMat.needsUpdate = true
         bucket?.set(key, awayMat)
       }
-      obj.material = awayMat
+      return awayMat
+    }
+
+    return mat
+  }
+
+  body.traverse(obj => {
+    if (!(obj instanceof SkinnedMesh)) return
+    obj.frustumCulled = false
+    if (Array.isArray(obj.material)) {
+      obj.material = obj.material.map(m => (m instanceof MeshStandardMaterial ? processMat(m) : m))
+    } else if (obj.material instanceof MeshStandardMaterial) {
+      obj.material = processMat(obj.material)
     }
   })
 }

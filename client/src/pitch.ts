@@ -5,9 +5,10 @@ import { PLAYER_COLORS, POWER_BAR, ROLE_TAGS } from '../../shared/tuning.ts'
 import { CAMERA, chaseAxis, damping } from './camera.ts'
 import { netMotion } from './net.ts'
 import {
-  type BufferGeometry, DirectionalLight, HemisphereLight, InstancedMesh, MathUtils, Mesh, PerspectiveCamera, SkinnedMesh,
-  Scene, Vector3, WebGLRenderer, WebGLRenderTarget,
+  ACESFilmicToneMapping, type BufferGeometry, DirectionalLight, HemisphereLight, InstancedMesh, MathUtils, Mesh,
+  MeshStandardMaterial, PerspectiveCamera, PMREMGenerator, Scene, SkinnedMesh, Vector3, WebGLRenderer, WebGLRenderTarget,
 } from 'three'
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
@@ -37,18 +38,31 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
   })
   if (!context) throw Error('Cần bật WebGL 2 để hiển thị sân 3D.')
   const renderer = new WebGLRenderer({ canvas, context })
+  renderer.toneMapping = ACESFilmicToneMapping
+  renderer.toneMappingExposure = 1.06
   const queue = renderQueue(context)
   renderer.info.autoReset = false
   const scene = new Scene()
   const camera = new PerspectiveCamera(CAMERA.fov, 1, .15, 190)
 
-  // Clean floodlit evening Volta stadium lighting
-  const keyLight = new DirectionalLight(0xf6f9ff, 1.95)
+  // Lightweight stadium studio IBL for natural PBR skin, eye cornea, fabric & sneaker specular shading
+  const pmrem = new PMREMGenerator(renderer)
+  const envTarget = pmrem.fromScene(new RoomEnvironment(), 0.04)
+  pmrem.dispose()
+  scene.environment = envTarget.texture
+  scene.environmentIntensity = 0.52
+
+  // Clean floodlit evening Volta stadium lighting + subtle cyan/magenta street-arena rims
+  const keyLight = new DirectionalLight(0xf6f9ff, 1.85)
   keyLight.position.set(-12, 22, 10)
-  const fillLight = new DirectionalLight(0xcde2ff, 0.55)
+  const fillLight = new DirectionalLight(0xcde2ff, 0.52)
   fillLight.position.set(14, 16, -12)
-  const hemi = new HemisphereLight(0xeef4ff, 0x1b2b22, 1.05)
-  scene.add(keyLight, fillLight, hemi)
+  const rimCyan = new DirectionalLight(0x4be3ff, 0.34)
+  rimCyan.position.set(-16, 8, -14)
+  const rimMagenta = new DirectionalLight(0xe855c5, 0.24)
+  rimMagenta.position.set(16, 7, 14)
+  const hemi = new HemisphereLight(0xeef4ff, 0x1b2b22, 0.92)
+  scene.add(keyLight, fillLight, rimCyan, rimMagenta, hemi)
 
   const response = await fetch('/models/catalog.json')
   if (!response.ok) throw Error('Chưa có bộ mẫu cầu thủ.')
@@ -395,9 +409,11 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
   function dispose() {
     queue.dispose()
     cache.dispose()
+    envTarget.dispose()
+    scene.environment = null
     scene.add(stadium)
     const released = new Set<object>()
-    const release = (resource?: { dispose(): void }) => {
+    const release = (resource?: { dispose(): void } | null) => {
       if (!resource || released.has(resource)) return
       released.add(resource)
       resource.dispose()
@@ -406,7 +422,14 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
       if (!(object instanceof Mesh)) return
       release(object.geometry)
       for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
-        release(material.map)
+        if (material instanceof MeshStandardMaterial) {
+          release(material.map)
+          release(material.normalMap)
+          release(material.roughnessMap)
+          release(material.aoMap)
+        } else {
+          release(material.map)
+        }
         release(material)
       }
       if (object instanceof SkinnedMesh) release(object.skeleton)
