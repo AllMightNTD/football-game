@@ -226,7 +226,7 @@ export async function buildCharacters(report: BlenderReport, options: Source = {
     if (report.status !== 'ok' || !report.path) throw new Error(report.message)
     const { spec, hash } = await loadSpec(options.specPath ?? 'shared/character.spec.json')
     const key = digest([hash, digest(await readFile(script)), digest(await readFile('tools/blender/rig.py')),
-      digest(await readFile('tools/blender/motion.py')), report.version].join('|'))
+      digest(await readFile('tools/blender/motion.py')), digest(await readFile('tools/blender/textures.py')), report.version].join('|'))
     if (!options.force) {
       const cached = await cachedBuild(cache, dest, key)
       if (cached) return { state: 'cached', message: 'Đã kiểm tra 3 mẫu trong cache.', builtAt: cached.builtAt }

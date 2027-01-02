@@ -82,7 +82,7 @@ def verify(path: Path, preset: dict, spec: dict) -> dict:
     require(len(rigs) == 1 and len(parts) > 0, f"{path.name}: missing rig or mesh")
     rig = rigs[0]
     bones = rig.data.bones
-    require(len(bones) == 23 + int(preset["accessories"]["scarf"]), "Unexpected bone count")
+    require(len(bones) == 35 + int(preset["accessories"]["scarf"]), "Unexpected bone count")
     require(bones["Ball.Anchor"].parent.name == "Toe.R", "Detached ball anchor")
     require(scene.unit_settings.scale_length == 1, "Invalid scene scale")
     require(1 <= len(bpy.data.materials) <= 6, "Invalid material count")
@@ -108,10 +108,12 @@ def verify(path: Path, preset: dict, spec: dict) -> dict:
     require(abs(height - actual) < .002, f"{path.name}: wrong height {height:.4f} vs {actual:.4f}")
     require(abs(min(v.z for v in initial)) < .001, "Soles above ground")
     checks = [
+        ("Spine1", "Chest", "Foot.L"),
         ("LowerArm.L", "Hand.L", "Hand.R"), ("LowerArm.R", "Hand.R", "Hand.L"),
+        ("Index.L", "Index.L", "Hand.R"), ("Thumb.R", "Thumb.R", "Hand.L"),
         ("LowerLeg.L", "Foot.L", "Foot.R"), ("LowerLeg.R", "Foot.R", "Foot.L"),
         ("UpperArm.R", "Hand.R", "Head"), ("UpperLeg.L", "Toe.L", "Toe.R"),
-        ("Head", "Head", "Foot.L"), ("Toe.R", "Toe.R", "Toe.L"),
+        ("Head", "Head", "Foot.L"), ("Jaw", "Jaw", "Foot.L"), ("Toe.R", "Toe.R", "Toe.L"),
     ]
     if preset["accessories"]["scarf"]:
         checks.append(("Scarf.Tail", "Scarf.Tail", "Head"))
