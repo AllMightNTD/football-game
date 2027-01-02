@@ -34,25 +34,31 @@ describe('Task 5: High-Res PBR Texture Projection & Baking', () => {
       '    has_rough = bsdf.inputs["Roughness"].is_linked or name == "Hair_Cards"',
       '    imgs = [n.image for n in nt.nodes if n.type == "TEX_IMAGE" and n.image is not None]',
       '    stds = []',
+      '    alpha_std = 0.0',
       '    for im in imgs:',
       '        arr = np.empty(im.size[0] * im.size[1] * 4, dtype=np.float32)',
       '        im.pixels.foreach_get(arr)',
-      '        stds.append(float(arr.reshape(-1, 4)[:, :3].std()))',
-      '    out[name] = {"albedo": has_albedo, "normal": has_normal, "rough": has_rough, "imgs": len(imgs), "max_std": max(stds) if stds else 0.0, "cull": bool(m.use_backface_culling)}',
+      '        rgba = arr.reshape(-1, 4)',
+      '        stds.append(float(rgba[:, :3].std()))',
+      '        if "Albedo" in im.name and name == "Hair_Cards":',
+      '            alpha_std = float(rgba[:, 3].std())',
+      '    out[name] = {"albedo": has_albedo, "normal": has_normal, "rough": has_rough, "imgs": len(imgs), "min_std": min(stds) if stds else 0.0, "max_std": max(stds) if stds else 0.0, "alpha_std": alpha_std, "cull": bool(m.use_backface_culling)}',
       'print("PBR_CHECK=" + json.dumps(out))',
     ].join('\n')
     const log = await runProcess(report.path!, ['-b', '--factory-startup', '--python-exit-code', '1', '--python-expr', expr], 90000)
     expect(log.code).toBe(0)
     const match = /^PBR_CHECK=(.+)$/m.exec(log.stdout)
     expect(match).not.toBeNull()
-    const info = JSON.parse(match![1]!) as Record<string, { albedo: boolean; normal: boolean; rough: boolean; imgs: number; max_std: number; cull: boolean }>
+    const info = JSON.parse(match![1]!) as Record<string, { albedo: boolean; normal: boolean; rough: boolean; imgs: number; min_std: number; max_std: number; alpha_std: number; cull: boolean }>
     for (const name of ['Skin_Face', 'Hair_Cards', 'Volta_Kit', 'Futsal_Shoes']) {
       const m = info[name]!
       expect(m.albedo).toBe(true)
       expect(m.normal).toBe(true)
       expect(m.rough).toBe(true)
       expect(m.imgs).toBeGreaterThanOrEqual(2)
+      expect(m.min_std).toBeGreaterThan(0.008)
       expect(m.max_std).toBeGreaterThan(0.03)
+      if (name === 'Hair_Cards') expect(m.alpha_std).toBeGreaterThan(0.15)
       // Hair_Cards is DoubleSide (cull=false), all opaque materials MUST be FrontSide (cull=true)
       expect(m.cull).toBe(name !== 'Hair_Cards')
     }

@@ -34,4 +34,10 @@ describe('Task 3: Tailored 3D cloth-draped Volta garments & multi-part sculpted 
     expect(Math.abs(info['Shoe.L']!.min_z)).toBeLessThan(0.002)
     expect(Math.abs(info['Shoe.R']!.min_z)).toBeLessThan(0.002)
   }, 60000)
+
+  it('keeps smooth bilateral weights across upper shorts crotch apex (no hard |x|=0.03 seam cutoff)', async () => {
+    const { readFile } = await import('node:fs/promises')
+    const rigSrc = await readFile(resolve('tools/blender/rig.py'), 'utf8')
+    expect(rigSrc).toMatch(/joint-pelvis"\]\.z\s*-\s*0\.08/)
+  })
 })

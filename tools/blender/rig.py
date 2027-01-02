@@ -184,9 +184,9 @@ def _prune_and_clean_object_weights(
     cleaned: list[Weights] = []
     for v in obj.data.vertices:
         co = v.co
-        # Determine side filter for clearly lateral limbs/fingers/legs (prevents .L/.R bleed between thighs/hands)
+        # Determine side filter for clearly lateral limbs/fingers/legs (keep upper shorts crotch seam bilateral above pelvis-8cm!)
         side_f = None
-        if abs(co.x) > 0.03 * scale and co.z < lm["joint-pelvis"].z + 0.02 * scale:
+        if abs(co.x) > 0.03 * scale and co.z < lm["joint-pelvis"].z - 0.08 * scale:
             side_f = ".L" if co.x > 0 else ".R"
         elif abs(co.x) > abs(lm["joint-l-shoulder"].x) * 0.85:
             side_f = ".L" if co.x > 0 else ".R"

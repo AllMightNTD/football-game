@@ -15,11 +15,24 @@ const script = resolve('tools/blender/build_characters.py')
 export const digest = (input: string | Buffer) => createHash('sha256').update(input).digest('hex')
 const index = z.number().int().nonnegative()
 const attributes = z.object({
-  POSITION: index, NORMAL: index, JOINTS_0: index, WEIGHTS_0: index,
-}).refine(value => new Set(Object.values(value)).size === 4, 'Trùng chỉ số thuộc tính mesh.')
+  POSITION: index, NORMAL: index, TANGENT: index, TEXCOORD_0: index, JOINTS_0: index, WEIGHTS_0: index,
+}).refine(value => new Set(Object.values(value)).size === 6, 'Trùng chỉ số thuộc tính mesh.')
 const meshExtras = z.object({
   height: z.number(), number: z.number(), displayName: z.string(), role: z.enum(roles),
 })
+const materialSchema = z.object({
+  name: z.string(),
+  alphaMode: z.enum(['OPAQUE', 'MASK', 'BLEND']).optional(),
+  alphaCutoff: z.number().optional(),
+  normalTexture: z.object({ index }),
+  pbrMetallicRoughness: z.object({
+    baseColorTexture: z.object({ index }),
+    metallicRoughnessTexture: z.object({ index }).optional(),
+  }),
+}).refine(
+  m => (m.name === 'Hair_Cards' ? m.alphaMode === 'MASK' : m.pbrMetallicRoughness.metallicRoughnessTexture !== undefined),
+  'Thiếu alphaMode MASK trên Hair_Cards hoặc metallicRoughnessTexture trên vật liệu PBR.',
+)
 const gltf = z.object({
   asset: z.object({ version: z.literal('2.0') }),
   nodes: z.array(z.object({
@@ -33,7 +46,7 @@ const gltf = z.object({
     indices: index, material: index,
     extensions: z.object({ KHR_draco_mesh_compression: z.object({ bufferView: index, attributes }) }),
   })).min(1).max(6) })).length(1),
-  materials: z.array(z.object({ name: z.string() })).min(1).max(6),
+  materials: z.array(materialSchema).min(1).max(6),
   accessors: z.array(z.object({
     count: index.positive(), type: z.string(), componentType: index, bufferView: index.optional(),
     byteOffset: index.default(0),
@@ -118,7 +131,7 @@ function inspectClips(doc: z.infer<typeof gltf>, bin: Buffer, spec: AnimationSpe
 
 export function inspectGlb(file: Buffer, preset: Character, animations: AnimationSpec): CharacterModel {
   const fail = (detail: string) => new Error(`${preset.role}.glb — ${detail}`)
-  if (file.length >= 3_800_000 || file.length < 28 || file.toString('ascii', 0, 4) !== 'glTF'
+  if (file.length >= 3_500_000 || file.length < 28 || file.toString('ascii', 0, 4) !== 'glTF'
       || file.readUInt32LE(4) !== 2 || file.readUInt32LE(8) !== file.length
       || file.toString('ascii', 16, 20) !== 'JSON') throw fail('Header hoặc kích thước GLB không hợp lệ.')
   const end = 20 + file.readUInt32LE(12)
@@ -234,6 +247,7 @@ export async function buildCharacters(report: BlenderReport, options: Source = {
       digest(await readFile('tools/blender/hair_cards.py')),
       digest(await readFile('tools/blender/bake_pbr.py')),
       digest(await readFile('assets/base/mpfb_athlete_base.blend')),
+      digest(await readFile('assets/reference/volta_jersey_flat.jpg')),
       report.version,
     ].join('|'))
     if (!options.force) {

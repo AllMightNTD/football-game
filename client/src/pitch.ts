@@ -59,7 +59,9 @@ export async function pitchView(canvas: HTMLCanvasElement, overlay: HTMLCanvasEl
   let envTarget: WebGLRenderTarget | undefined
   if (!softwareGpu) {
     const pmrem = new PMREMGenerator(renderer)
-    envTarget = pmrem.fromScene(new RoomEnvironment(), 0.04)
+    const envScene = new RoomEnvironment()
+    envTarget = pmrem.fromScene(envScene, 0.04)
+    envScene.dispose()
     pmrem.dispose()
     scene.environment = envTarget.texture
     scene.environmentIntensity = 0.52

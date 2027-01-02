@@ -20,8 +20,10 @@ function configureTexture(tex: Texture | null | undefined) {
  * - Away Outfield: Crisp Ice-White & Electric Royal-Blue / Cyan Volta Live Away kit (with royal-navy compression sleeve).
  * - Away GK:       Vibrant Solar Amber-Gold & Carbon-Black Volta Away GK kit.
  */
-function awayVoltaKitTexture(baseMap: Texture, isKeeper: boolean): CanvasTexture {
-  const size = 512
+function awayVoltaKitTexture(baseMap: Texture, isKeeper: boolean, softwareGpu = false): CanvasTexture {
+  const srcImg = baseMap.image as { width?: number; height?: number } | undefined
+  const nativeSize = Math.min(1024, Math.max(512, srcImg?.width ?? 512))
+  const size = softwareGpu ? Math.min(512, nativeSize) : nativeSize
   const canvas = document.createElement('canvas')
   canvas.width = size
   canvas.height = size
@@ -80,19 +82,24 @@ function awayVoltaKitTexture(baseMap: Texture, isKeeper: boolean): CanvasTexture
           data[idx + 2] = nb
         }
       } else if (inJerseyTop || inLeftShortSleeve) {
-        // Away Outfield Jersey: Invert carbon-black base -> crisp Ice-White (#ecf2fa) so Home (Black) vs Away (White/Blue) pops instantly!
-        if (sat < 26 && lum < 0.34) {
-          // Matte black jersey mesh -> crisp athletic ice-white knit
+        // Away Outfield Jersey: Invert carbon-black base -> crisp Ice-White (#ecf2fa) with smooth neutral ramp
+        // across anti-aliased edges (0.34..0.70) so inverted royal-navy back/sleeve numbers have zero grey halos!
+        if (sat < 28 && lum < 0.34) {
           const lift = Math.round(226 + lum * 75)
           data[idx] = Math.min(248, lift)
           data[idx + 1] = Math.min(251, lift + 4)
           data[idx + 2] = Math.min(255, lift + 10)
         } else if (sat < 28 && lum >= 0.70) {
-          // Crisp white back/sleeve numbers -> deep Royal-Navy numbers on the white away shirt!
           data[idx] = 16
           data[idx + 1] = 44
           data[idx + 2] = 112
-        } else if (sat >= 26) {
+        } else if (sat < 28) {
+          // Smooth anti-aliased ramp from ice-white (lum=0.34) to royal-navy (lum=0.70)
+          const t = (lum - 0.34) / 0.36
+          data[idx] = Math.round(236 * (1 - t) + 16 * t)
+          data[idx + 1] = Math.round(244 * (1 - t) + 44 * t)
+          data[idx + 2] = Math.round(254 * (1 - t) + 112 * t)
+        } else {
           // Cyan/Violet/Magenta lightning shards & VOLTA graffiti -> Electric Royal-Blue & Deep Cobalt-Cyan!
           const isMagenta = r > b * 0.92 && r > g * 1.25
           const isCyan = g > r * 1.25 && b > r * 1.25
@@ -201,7 +208,7 @@ export function applyKitMaterial(
       if (!awayMat) {
         awayMat = mat.clone()
         awayMat.side = FrontSide
-        awayMat.map = awayVoltaKitTexture(mat.map, isKeeper)
+        awayMat.map = awayVoltaKitTexture(mat.map, isKeeper, softwareGpu)
         awayMat.color.setHex(0xffffff)
         // Preserve baked cloth normalMap & roughnessMap untouched!
         awayMat.needsUpdate = true

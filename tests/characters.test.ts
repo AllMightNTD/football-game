@@ -44,7 +44,7 @@ describe('character specification', () => {
 })
 
 describe('skinned GLB assets', () => {
-  it('rejects renamed joints, unbound meshes and missing weight attributes', async () => {
+  it('rejects renamed joints, unbound meshes, missing weight/tangent/normal PBR attributes, and Hair_Cards BLEND regression', async () => {
     const preset = spec.presets[0]!
     const file = await readFile('assets/characters/' + preset.role + '.glb')
     const end = file.readUInt32LE(12) + 20
@@ -53,10 +53,14 @@ describe('skinned GLB assets', () => {
       ['"skin":0', '"skin":5'],
       ['"WEIGHTS_0"', '"WEIGHTS_1"'],
       ['"JOINTS_0"', '"JOINTS_1"'],
+      ['"TANGENT"', '"TANGENX"'],
+      ['"normalTexture"', '"normalTexturX"'],
+      ['"alphaMode":"MASK"', '"alphaMode":"BLEN"'],
       ['"inverseBindMatrices"', '"invalidBindMatrices"'],
     ] as const) {
       const invalid = Buffer.from(file)
       const json = file.toString('utf8', 20, end).replace(before, after)
+      expect(json).not.toBe(file.toString('utf8', 20, end))
       expect(invalid.write(json, 20)).toBe(end - 20)
       expect(() => inspectGlb(invalid, preset, spec.animations)).toThrow()
     }
@@ -94,8 +98,15 @@ describe('skinned GLB assets', () => {
       expect(result.bones).toBe(58 + Number(preset.accessories.scarf))
       expect(result.clips).toBe(8)
       expect(result.triangles).toBeGreaterThan(0)
-      expect(result.bytes).toBeLessThan(3_800_000)
+      expect(result.bytes).toBeLessThan(3_500_000)
       expect(() => inspectGlb(file.subarray(0, file.length - 4), preset, spec.animations)).toThrow()
     }
+  })
+
+  it('tracks reference jersey texture in build cache key and disposes RoomEnvironment in pitchView', async () => {
+    const charSrc = await readFile('server/blender/characters.ts', 'utf8')
+    expect(charSrc).toContain('assets/reference/volta_jersey_flat.jpg')
+    const pitchSrc = await readFile('client/src/pitch.ts', 'utf8')
+    expect(pitchSrc).toMatch(/envScene\.dispose\(\)/)
   })
 })
