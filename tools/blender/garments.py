@@ -238,7 +238,8 @@ def _build_jersey(body: bpy.types.Object, lm: dict[str, Vector]) -> bpy.types.Ob
         # Project softly onto Body_Base neck/clavicle + 12mm so collar hugs the jersey opening seamlessly
         ok, loc, nrm, _ = body.closest_point_on_mesh(Vector((px, py, pz)))
         if ok:
-            collar_pts.append(loc + nrm.normalized() * 0.0115)
+            off_c = 0.0085 if sa < 0.0 else 0.0055
+            collar_pts.append(loc + nrm.normalized() * off_c)
         else:
             collar_pts.append(Vector((px, py, pz)))
 
@@ -246,7 +247,7 @@ def _build_jersey(body: bpy.types.Object, lm: dict[str, Vector]) -> bpy.types.Ob
     c_uvs: list[tuple[float, float]] = []
     c_faces: list[tuple[int, ...]] = []
     segs = 8
-    rad_col = 0.0085
+    rad_col = 0.0062
     for k in range(n_col):
         pt = collar_pts[k]
         nxt = collar_pts[(k + 1) % n_col]
@@ -354,10 +355,10 @@ def _build_arm_sleeve(body: bpy.types.Object, lm: dict[str, Vector]) -> bpy.type
             return False
         t1, d1 = _proj_t(c, sh, el)
         t2, d2 = _proj_t(c, el, ha)
-        return (0.42 <= t1 <= 1.04 and d1 < 0.085) or (0.0 <= t2 <= 0.96 and d2 < 0.075)
+        return (0.42 <= t1 <= 1.15 and d1 < 0.115) or (-0.15 <= t2 <= 0.96 and d2 < 0.105)
 
     sleeve = _duplicate_selected_faces(body, "ArmSleeve.R", in_sleeve)
-    _smooth_and_inflate(sleeve, lambda co, n: (0.0032, Vector((0, 0, 0))), smooth_iters=2, smooth_fac=0.35)
+    _smooth_and_inflate(sleeve, lambda co, n: (0.0054, Vector((0, 0, 0))), smooth_iters=2, smooth_fac=0.35)
     _apply_solidify(sleeve, 0.0018, offset=1.0)
     _cylindrical_uv(sleeve, lambda co: (0.5 + math.atan2(co.y - el.y, co.z - el.z) / math.tau,
                                         max(0.0, min(1.0, (sh.x - co.x) / max(0.1, sh.x - ha.x)))))
@@ -637,11 +638,11 @@ def cull_occluded_body(body: bpy.types.Object, lm: dict[str, Vector], has_comp_s
         # 3. Covered calf core inside mid-calf crew sock (keep top cuff overlap near sock top)
         if ankle_z + 0.015 < c.z < ankle_z + (knee_z - ankle_z) * 0.52:
             hide = True
-        # 4. Covered right forearm inside compression sleeve (keep wrist & bicep sleeve overlap)
-        if has_comp_sleeve and c.x < r_sh.x * 0.90:
+        # 4. Covered right forearm & elbow inside compression sleeve (keep wrist & bicep sleeve overlap)
+        if has_comp_sleeve and c.x < r_sh.x * 0.88:
             t1, d1 = _proj_t(c, r_sh, r_el)
             t2, d2 = _proj_t(c, r_el, r_ha)
-            if (0.50 <= t1 <= 1.0 and d1 < 0.08) or (0.0 <= t2 <= 0.88 and d2 < 0.07):
+            if (0.46 <= t1 <= 1.05 and d1 < 0.095) or (0.0 <= t2 <= 0.90 and d2 < 0.085):
                 hide = True
         # 5. Covered hands inside GK gloves
         if has_gloves and abs(c.x) > abs(l_el.x):
