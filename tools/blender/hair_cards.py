@@ -341,10 +341,6 @@ def _build_hair_material(
     tex_col.image = img_albedo
     tex_col.extension = "CLIP"
 
-    alpha_clip = nt.nodes.new("ShaderNodeMath")
-    alpha_clip.operation = "GREATER_THAN"
-    alpha_clip.inputs[1].default_value = 0.42
-
     tex_nrm = nt.nodes.new("ShaderNodeTexImage")
     tex_nrm.image = img_normal
     tex_nrm.extension = "CLIP"
@@ -352,9 +348,9 @@ def _build_hair_material(
     nrm_map = nt.nodes.new("ShaderNodeNormalMap")
     nrm_map.inputs["Strength"].default_value = 0.65
 
+    # Link TexImage.Alpha directly to BSDF.Alpha so Blender glTF 2.0 exporter packs the RGBA alpha channel cleanly!
     nt.links.new(tex_col.outputs["Color"], bsdf.inputs["Base Color"])
-    nt.links.new(tex_col.outputs["Alpha"], alpha_clip.inputs[0])
-    nt.links.new(alpha_clip.outputs["Value"], bsdf.inputs["Alpha"])
+    nt.links.new(tex_col.outputs["Alpha"], bsdf.inputs["Alpha"])
     nt.links.new(tex_nrm.outputs["Color"], nrm_map.inputs["Color"])
     nt.links.new(nrm_map.outputs["Normal"], bsdf.inputs["Normal"])
     nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])

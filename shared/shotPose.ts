@@ -53,7 +53,7 @@ function rightPoseAt(s:Swing):Pose {
   const legTurn=(kind==='trivela'?-arc*30:arc*36)*drive*weight
   const lean=air?24:arc?-arc*17:blocked?-13:miss?15:5
   const toe=kind==='chip'?55:kind==='tap'?22:kind==='driven'?30:air?26:39
-  const jump=air?clamp(.06+(s.height-.25)*.43+Math.max(0,s.height-1.39)*.56,.06,.81)*curve((u-.21)/.76)*(1-curve((frame-t.contact)/16)):0
+  const jump=air?clamp(.02+Math.max(0,s.height-.45)*.32+Math.max(0,s.height-1.35)*.42,.02,.52)*curve((u-.21)/.76)*(1-curve((frame-t.contact)/16)):0
   return {lift:jump-depth*wind+step*.046,joints:{
     Hips:[0,hip,0],
     Chest:[(wind*12+tilt*drive)*weight,-hip*.7,lean*plant],
@@ -86,14 +86,16 @@ function rotate([x,y,z]:Vec,angles:Vec):Vec {
 }
 const add=(a:Vec,b:Vec):Vec=>[a[0]+b[0],a[1]+b[1],a[2]+b[2]]
 export function anchorAt(role:Role,s:Swing) {
-  const {legLength:h,shoulderWidth:w}=spec.presets.find(m=>m.role===role)!.bodyType
+  const {height}=spec.presets.find(m=>m.role===role)!.bodyType
+  const k=height/1.855
   const left=s.foot==='L'
   const {joints:j,lift}=rightPoseAt(left?{...s,side:-s.side,foot:'R'}:s)
-  // Inverse walk from Ball.Anchor through Toe.R, Foot.R, knee, thigh and pelvis.
-  let v=rotate([0,0,.088],j['Toe.R']!)
-  v=rotate(add(v,[0,.045-.124*h,.123]),j['Foot.R']!)
-  v=rotate(add(v,[-.052*.376,-.376*h,-.023*.94]),j['LowerLeg.R']!)
-  v=rotate(add(v,[-.052*.435,-.435*h,.023*.94]),j['UpperLeg.R']!)
-  const [x,y,z]=rotate(add(v,[-w*.22-.052*.065,0,0]),j.Hips!)
-  return {x:left?-x:x,y:y+.935*h+lift,z}
+  // Inverse walk from Ball.Anchor through Toe.R, Foot.R, LowerLeg.R, UpperLeg.R and Hips
+  // matching exact MPFB2 anatomical bone offsets in tools/blender/rig.py (Y-up glTF coords).
+  let v=rotate([0,0,.0975*k],j['Toe.R']!)
+  v=rotate(add(v,[-.0044*k,-.0376*k,.1328*k]),j['Foot.R']!)
+  v=rotate(add(v,[-.0536*k,-.4511*k,-.0220*k]),j['LowerLeg.R']!)
+  v=rotate(add(v,[-.0397*k,-.4593*k,.0372*k]),j['UpperLeg.R']!)
+  const [x,y,z]=rotate(add(v,[-.1107*k,-.0055*k,-.0102*k]),j.Hips!)
+  return {x:left?-x:x,y:y+.9915*k+lift,z:z+.0067*k}
 }

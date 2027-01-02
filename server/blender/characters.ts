@@ -118,7 +118,7 @@ function inspectClips(doc: z.infer<typeof gltf>, bin: Buffer, spec: AnimationSpe
 
 export function inspectGlb(file: Buffer, preset: Character, animations: AnimationSpec): CharacterModel {
   const fail = (detail: string) => new Error(`${preset.role}.glb — ${detail}`)
-  if (file.length >= 500000 || file.length < 28 || file.toString('ascii', 0, 4) !== 'glTF'
+  if (file.length >= 3_800_000 || file.length < 28 || file.toString('ascii', 0, 4) !== 'glTF'
       || file.readUInt32LE(4) !== 2 || file.readUInt32LE(8) !== file.length
       || file.toString('ascii', 16, 20) !== 'JSON') throw fail('Header hoặc kích thước GLB không hợp lệ.')
   const end = 20 + file.readUInt32LE(12)
@@ -225,8 +225,17 @@ export async function buildCharacters(report: BlenderReport, options: Source = {
   try {
     if (report.status !== 'ok' || !report.path) throw new Error(report.message)
     const { spec, hash } = await loadSpec(options.specPath ?? 'shared/character.spec.json')
-    const key = digest([hash, digest(await readFile(script)), digest(await readFile('tools/blender/rig.py')),
-      digest(await readFile('tools/blender/motion.py')), digest(await readFile('tools/blender/textures.py')), report.version].join('|'))
+    const key = digest([
+      hash,
+      digest(await readFile(script)),
+      digest(await readFile('tools/blender/rig.py')),
+      digest(await readFile('tools/blender/motion.py')),
+      digest(await readFile('tools/blender/garments.py')),
+      digest(await readFile('tools/blender/hair_cards.py')),
+      digest(await readFile('tools/blender/bake_pbr.py')),
+      digest(await readFile('assets/base/mpfb_athlete_base.blend')),
+      report.version,
+    ].join('|'))
     if (!options.force) {
       const cached = await cachedBuild(cache, dest, key)
       if (cached) return { state: 'cached', message: 'Đã kiểm tra 3 mẫu trong cache.', builtAt: cached.builtAt }

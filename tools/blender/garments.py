@@ -73,16 +73,24 @@ def _smooth_and_inflate(obj: bpy.types.Object, offset_fn, smooth_iters: int = 4,
 
 
 def _apply_solidify(obj: bpy.types.Object, thickness: float, offset: float = 1.0) -> None:
-    """Add real cloth hem/collar rim thickness using Blender's Solidify modifier (only rim + outer shell kept clean)."""
-    bpy.context.view_layer.objects.active = obj
-    obj.select_set(True)
-    mod = obj.modifiers.new("ClothThick", 'SOLIDIFY')
-    mod.thickness = thickness
-    mod.offset = offset
-    mod.use_rim = True
-    mod.use_rim_only = False
-    bpy.ops.object.modifier_apply(modifier=mod.name)
-    obj.select_set(False)
+    """Add real 3D cloth thickness strictly along open garment rims (hems, cuffs, V-neck) without duplicating hidden interior faces."""
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bm.edges.ensure_lookup_table()
+    bm.verts.ensure_lookup_table()
+    bm.normal_update()
+    boundary_edges = [e for e in bm.edges if e.is_boundary]
+    if boundary_edges:
+        res = bmesh.ops.extrude_edge_only(bm, edges=boundary_edges)
+        new_verts = [g for g in res["geom"] if isinstance(g, bmesh.types.BMVert)]
+        for v in new_verts:
+            # Push extruded rim cleanly inward toward the body so every hem/cuff/collar has crisp 3D depth!
+            n = v.normal.normalized() if v.normal.length > 1e-6 else Vector((0, 0, -1))
+            v.co -= n * thickness
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(obj.data)
+    bm.free()
+    obj.data.update()
     for p in obj.data.polygons:
         p.use_smooth = True
 
@@ -148,15 +156,15 @@ def _build_jersey(body: bpy.types.Object, lm: dict[str, Vector]) -> bpy.types.Ob
         if c.z < hem_z:
             return False
         # Clean V-neck neckline cutout in front (-Y), high athletic crew line in back (+Y)
-        if c.z > neck_z - 0.024:
+        if c.z > neck_z - 0.014:
             return False
         if c.y < -0.025:
-            # Crisp V-neck dipping down to z = neck_z - 0.135 at x = 0, rising steeply to neck sides
-            v_floor = (neck_z - 0.132) + min(0.112, abs(c.x) * 1.18)
+            # Crisp V-neck dipping down to z = neck_z - 0.132 at x = 0, rising steeply to neck sides
+            v_floor = (neck_z - 0.132) + min(0.118, abs(c.x) * 1.24)
             if c.z > v_floor:
                 return False
         else:
-            if c.z > neck_z - 0.048 and abs(c.x) < 0.09:
+            if c.z > neck_z - 0.036 and abs(c.x) < 0.082:
                 return False
         # Keep torso and short sleeves down to mid-bicep (t_arm <= 0.56 along shoulder->elbow)
         if c.x > l_sh.x * 0.85:
@@ -516,7 +524,7 @@ def _build_futsal_shoe_and_laces(body: bpy.types.Object, lm: dict[str, Vector], 
     lace_uvs: list[tuple[float, float]] = []
     lace_faces: list[tuple[int, ...]] = []
 
-    def add_tube(pts: list[Vector], radius: float, segs: int = 8) -> None:
+    def add_tube(pts: list[Vector], radius: float, segs: int = 5) -> None:
         base = len(lace_verts)
         for k, pt in enumerate(pts):
             t_vec = (pts[min(len(pts) - 1, k + 1)] - pts[max(0, k - 1)]).normalized()

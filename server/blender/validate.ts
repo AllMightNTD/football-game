@@ -6,7 +6,7 @@ import { readConfig } from './discover.ts'
 
 const stats = z.object({
   file: z.string(),
-  bones: z.number().int().min(35).max(36),
+  bones: z.number().int().min(58).max(59),
   vertices: z.number().int().positive(),
   maxInfluences: z.number().int().min(1).max(4),
   poseChecks: z.number().int().min(8),

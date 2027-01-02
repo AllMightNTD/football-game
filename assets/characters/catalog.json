@@ -1,5 +1,5 @@
 {
-  "builtAt": "2027-01-02T07:07:17.953Z",
+  "builtAt": "2027-01-02T08:04:05.008Z",
   "specHash": "e506e1e9d81cc2d38d9717f762903df8ad48eb26d2dc73c0445ef6ab5ee3cdb5",
   "animations": {
     "fps": 24,
@@ -70,11 +70,11 @@
         "diveTackle",
         "speedBurst"
       ],
-      "bones": 35,
+      "bones": 58,
       "clips": 8,
-      "sha256": "7623c5ddb8170b37ccac8cf8d18ead22ebf9899521ab515d4dadc1d3526b66d5",
-      "bytes": 230164,
-      "triangles": 7804
+      "sha256": "cd387d019bcab32db147555b3f8d9547a17b50f4f3e2467924eb631436073709",
+      "bytes": 2686156,
+      "triangles": 32152
     },
     {
       "role": "defender",
@@ -107,11 +107,11 @@
         "dribbleMagnet",
         "diveTackle"
       ],
-      "bones": 35,
+      "bones": 58,
       "clips": 8,
-      "sha256": "36d02421e36b92ae6e6b18d3f90cd18ffba846db682df8459a7da0e076c621ef",
-      "bytes": 228468,
-      "triangles": 7752
+      "sha256": "a5202f93637e93285b97a74851906799c8bd31f98458de259eeb522bc18a468b",
+      "bytes": 2663568,
+      "triangles": 32298
     },
     {
       "role": "striker",
@@ -145,11 +145,11 @@
         "speedBurst",
         "dribbleMagnet"
       ],
-      "bones": 35,
+      "bones": 58,
       "clips": 8,
-      "sha256": "a859b9d72eb508893c2d91184e6f635b89d7ccea40cb087bbfebb11ddcff7300",
-      "bytes": 229756,
-      "triangles": 7752
+      "sha256": "2aed40418f5f77fca58e07b72f3609a90286b85f7abc1e519f5c60890edf6769",
+      "bytes": 2667648,
+      "triangles": 32298
     }
   ]
 }

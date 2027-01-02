@@ -91,9 +91,10 @@ describe('skinned GLB assets', () => {
     for (const preset of spec.presets) {
       const file = await readFile('assets/characters/' + preset.role + '.glb')
       const result = inspectGlb(file, preset, spec.animations)
+      expect(result.bones).toBe(58 + Number(preset.accessories.scarf))
       expect(result.clips).toBe(8)
       expect(result.triangles).toBeGreaterThan(0)
-      expect(result.bytes).toBeLessThan(500000)
+      expect(result.bytes).toBeLessThan(3_800_000)
       expect(() => inspectGlb(file.subarray(0, file.length - 4), preset, spec.animations)).toThrow()
     }
   })
